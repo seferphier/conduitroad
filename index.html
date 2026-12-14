@@ -1114,7 +1114,140 @@ input:focus-visible {
   font-size: 12px;
 }
 
+.upper-arrival-tile.is-unconfirmed {
+  border-style: dashed;
+  opacity: 0.84;
+}
+
+.upper-arrival-tile.is-unconfirmed .upper-tile-eta {
+  color: var(--text-muted);
+  font-size: 16px;
+}
+
+.upper-tile-origin {
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.radar-hero-panel {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.radar-header {
+  gap: 8px 12px;
+}
+
+.radar-title-wrap {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.radar-map-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.radar-zoom-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.map-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background-color: var(--surface-subtle);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.map-zoom-btn:hover:not(:disabled) {
+  background-color: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.map-zoom-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.map-zoom-pill {
+  min-width: 44px;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-zoom-btn.is-active {
+  background-color: var(--brand-soft);
+  border-color: hsla(160, 84%, 39%, 0.45);
+  color: var(--brand-text);
+}
+
+.pin-mover {
+  transition: transform 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.pin-mover.no-glide {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pin-mover {
+    transition: none;
+  }
+}
+
+.map-frame {
+  max-width: 100%;
+  -webkit-overflow-scrolling: touch;
+}
+
+.map-frame[data-zoomed="true"] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  cursor: grab;
+}
+
+.map-frame[data-zoomed="true"][data-pan-y="true"] {
+  overflow: auto;
+  max-height: 520px;
+}
+
+.map-frame.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
 @media (max-width: 640px) {
+  .app-main {
+    padding: 10px 10px 28px;
+  }
+
+  .radar-hero-panel {
+    padding: 10px 8px;
+  }
+
+  .map-frame[data-zoomed="true"][data-pan-y="true"] {
+    max-height: 380px;
+  }
+
   .route-card-top {
     flex-wrap: wrap;
     gap: 8px;
@@ -1937,13 +2070,20 @@ input:focus-visible {
           <h2 id="map-panel-title" class="panel-title">Live Bus Radar · 3 · 3A · 45A/S · 56A · Citybus</h2>
           <span id="map-panel-sub" class="panel-sub">Click any vehicle pin to inspect</span>
         </div>
-        <div class="segmented map-zoom-seg" role="group" aria-label="Map zoom">
-          <button id="map-zoom-focus" type="button" class="seg-btn" aria-pressed="true">Mid-Levels Focus</button>
-          <button id="map-zoom-full" type="button" class="seg-btn" aria-pressed="false">Full Corridor</button>
+        <div class="radar-map-controls">
+          <div class="segmented map-zoom-seg" role="group" aria-label="Map corridor view">
+            <button id="map-zoom-focus" type="button" class="seg-btn" aria-pressed="true">Mid-Levels Focus</button>
+            <button id="map-zoom-full" type="button" class="seg-btn" aria-pressed="false">Full Corridor</button>
+          </div>
+          <div class="radar-zoom-group" role="group" aria-label="Map zoom controls">
+            <button id="map-zoom-out" type="button" class="map-zoom-btn" aria-label="Zoom out map">−</button>
+            <button id="map-zoom-toggle" type="button" class="map-zoom-btn map-zoom-pill" aria-label="Toggle map magnification">Fit</button>
+            <button id="map-zoom-in" type="button" class="map-zoom-btn" aria-label="Zoom in map">+</button>
+          </div>
         </div>
       </div>
 
-      <div class="map-frame">
+      <div id="map-frame" class="map-frame">
         <svg id="corridor-svg" class="corridor-svg" viewBox="0 0 880 495" role="img" aria-label="Live bus and minibus positions around 37 Conduit Road"></svg>
       </div>
 
@@ -2353,14 +2493,15 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     return Math.max(1, Math.round(rem));
   }
 
-  function estimateRemainingToTargetMin(route, fromStop, toStop, frac, etaToNextSec) {
+  function estimateRemainingToTargetMin(route, fromStop, toStop, frac, etaToNextSec, refStop) {
     const tSeq = route.targetStopSeq || route.defaultStopSeq;
     const tStop = Array.isArray(route.stops) ? route.stops.find((x) => x.seq === tSeq) : null;
     if (!tStop) return null;
     if (fromStop && fromStop.seq >= tStop.seq) return null;
     if (toStop && toStop.seq > tStop.seq) return null;
-    if (toStop && typeof etaToNextSec === "number" && Number.isFinite(etaToNextSec)) {
-      const rem = (tStop.offsetMin - toStop.offsetMin) + etaToNextSec / 60;
+    const etaAnchor = refStop || toStop;
+    if (etaAnchor && typeof etaToNextSec === "number" && Number.isFinite(etaToNextSec)) {
+      const rem = (tStop.offsetMin - etaAnchor.offsetMin) + etaToNextSec / 60;
       if (rem < -0.5) return null;
       return Math.max(0, Math.round(rem));
     }
@@ -2499,26 +2640,60 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
             const isWavefront = !prevLe[0] || le[0].targetMs < prevLe[0].targetMs - 30000;
             if (isWavefront) {
               const segSec = Math.max(90, (s.offsetMin - prevStop.offsetMin) * 60);
-              const frac = clamp(1 - le[0].diffSec / segSec, 0.1, 0.92);
-              const interp = interpolateAlongStops(route, prevStop.seq, s.seq, frac);
-              const justDeparted = i === 1 && sampledStops[0].seq === 1;
-              const estDepMs = le[0].targetMs - (s.offsetMin - sampledStops[0].offsetMin) * 60000;
+              let placeFrom = prevStop;
+              let placeTo = s;
+              let placeFrac = clamp(1 - le[0].diffSec / segSec, 0.1, 0.92);
+              let justDeparted = i === 1 && sampledStops[0].seq === 1;
+              let etaToNextMin = le[0].diffMin;
+
+              if (!prevLe[0] && le[0].diffSec > segSec * 1.25 && route.stops.length >= 2) {
+                const rawEstOff = s.offsetMin - le[0].diffSec / 60;
+                const minOff = route.stops[0].offsetMin;
+                const estOff = clamp(rawEstOff, minOff, s.offsetMin);
+                if (estOff <= minOff + 1 && route.stops[0].seq === 1) {
+                  placeFrom = route.stops[0];
+                  placeTo = route.stops[1];
+                  placeFrac = 0.08;
+                  justDeparted = true;
+                  etaToNextMin = Math.max(1, Math.round(route.stops[1].offsetMin - estOff));
+                } else {
+                  for (let k = 0; k < route.stops.length - 1; k++) {
+                    const a = route.stops[k];
+                    const b = route.stops[k + 1];
+                    if (estOff <= b.offsetMin || b.seq === s.seq) {
+                      placeFrom = a;
+                      placeTo = b;
+                      const span = Math.max(0.5, b.offsetMin - a.offsetMin);
+                      placeFrac = clamp((estOff - a.offsetMin) / span, 0.08, 0.92);
+                      justDeparted = a.seq === 1 && placeFrac <= 0.35;
+                      if (b.seq !== s.seq) {
+                        etaToNextMin = Math.max(1, Math.round(b.offsetMin - estOff));
+                      }
+                      break;
+                    }
+                  }
+                }
+              }
+
+              const interp = interpolateAlongStops(route, placeFrom.seq, placeTo.seq, placeFrac);
+              const originOffset = route.stops[0] ? route.stops[0].offsetMin : 0;
+              const estDepMs = le[0].targetMs - (s.offsetMin - originOffset) * 60000;
               vehicles.push({
                 id: `${route.key}_v_${s.seq}`,
                 routeKey: route.key,
                 status: justDeparted ? "just_departed" : "moving",
                 justDeparted,
                 isEstimated: false,
-                fromStop: prevStop,
-                toStop: s,
-                etaToNextMin: le[0].diffMin,
-                etaToEndMin: estimateRemainingMin(route, prevStop, s, frac, le[0].diffSec),
-                etaToTargetMin: estimateRemainingToTargetMin(route, prevStop, s, frac, le[0].diffSec),
+                fromStop: placeFrom,
+                toStop: placeTo,
+                etaToNextMin,
+                etaToEndMin: estimateRemainingMin(route, placeFrom, placeTo, placeFrac, le[0].diffSec),
+                etaToTargetMin: estimateRemainingToTargetMin(route, placeFrom, placeTo, placeFrac, le[0].diffSec, s),
                 lat: interp.lat,
                 lng: interp.lng,
                 routeProgress: interp.routeProgress,
-                estDepartMs: sampledStops[0].seq === 1 ? estDepMs : null,
-                estDepartHm: sampledStops[0].seq === 1 ? getHktParts(estDepMs).hmStr : null,
+                estDepartMs: estDepMs,
+                estDepartHm: getHktParts(estDepMs).hmStr,
               });
 
               // Detect second closely-spaced bus in a long segment when prevStop has no live ETA
@@ -2528,9 +2703,10 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
                 le[1].diffSec <= segSec &&
                 le[1].targetMs - le[0].targetMs >= 120000
               ) {
-                const frac2 = clamp(1 - le[1].diffSec / segSec, 0.08, Math.max(0.08, frac - 0.15));
+                const frac2 = clamp(1 - le[1].diffSec / segSec, 0.08, Math.max(0.08, placeFrac - 0.15));
                 const interp2 = interpolateAlongStops(route, prevStop.seq, s.seq, frac2);
-                const estDep2 = le[1].targetMs - (s.offsetMin - sampledStops[0].offsetMin) * 60000;
+                const originOffset2 = route.stops[0] ? route.stops[0].offsetMin : 0;
+                const estDep2 = le[1].targetMs - (s.offsetMin - originOffset2) * 60000;
                 vehicles.push({
                   id: `${route.key}_v_${s.seq}_2`,
                   routeKey: route.key,
@@ -2545,8 +2721,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
                   lat: interp2.lat,
                   lng: interp2.lng,
                   routeProgress: interp2.routeProgress,
-                  estDepartMs: sampledStops[0].seq === 1 ? estDep2 : null,
-                  estDepartHm: sampledStops[0].seq === 1 ? getHktParts(estDep2).hmStr : null,
+                  estDepartMs: estDep2,
+                  estDepartHm: getHktParts(estDep2).hmStr,
                 });
               }
             }
@@ -2600,7 +2776,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
               const frac = clamp(1 - etas[0].diffSec / segSec, 0.1, 0.92);
               const interp = interpolateAlongStops(route, prevStop.seq, s.seq, frac);
               const justDeparted = i === 1 && sampledStops[0].seq === 1;
-              const estDepMs = etas[0].targetMs - (s.offsetMin - sampledStops[0].offsetMin) * 60000;
+              const originOffset = route.stops[0] ? route.stops[0].offsetMin : 0;
+              const estDepMs = etas[0].targetMs - (s.offsetMin - originOffset) * 60000;
               vehicles.push({
                 id: `${route.key}_v_${s.seq}`,
                 routeKey: route.key,
@@ -2615,8 +2792,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
                 lat: interp.lat,
                 lng: interp.lng,
                 routeProgress: interp.routeProgress,
-                estDepartMs: sampledStops[0].seq === 1 ? estDepMs : null,
-                estDepartHm: sampledStops[0].seq === 1 ? getHktParts(estDepMs).hmStr : null,
+                estDepartMs: estDepMs,
+                estDepartHm: getHktParts(estDepMs).hmStr,
               });
             }
           }
@@ -2702,18 +2879,19 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
   }
 
   // Detect terminus departures (when Scheduled trip leaves early/late or bus appears right after Stop #1)
+  // Detect terminus departures (when Scheduled trip leaves early/late or bus appears en route via live GPS)
   function detectDepartureEvents(route, prevSnapshot, curRadar, nowMs, existingLogs, isPublicHoliday) {
     const newEvents = [];
     const originSeq = route.stops[0] ? route.stops[0].seq : 1;
     const hasOrigin = originSeq === 1;
     const logs = Array.isArray(existingLogs) ? existingLogs : [];
 
-    const hasDupNear = (epochMs) =>
-      logs.some((l) => l.routeKey === route.key && Math.abs(l.actualEpochMs - epochMs) <= 300000) ||
-      newEvents.some((l) => l.routeKey === route.key && Math.abs(l.actualEpochMs - epochMs) <= 300000);
+    const hasDupNear = (epochMs, dedupWindowMs = 300000) =>
+      logs.some((l) => l.routeKey === route.key && Math.abs(l.actualEpochMs - epochMs) <= dedupWindowMs) ||
+      newEvents.some((l) => l.routeKey === route.key && Math.abs(l.actualEpochMs - epochMs) <= dedupWindowMs);
 
-    const recordCandidate = (actualMs, source, schedOverrideMs) => {
-      if (!actualMs || Number.isNaN(actualMs) || hasDupNear(actualMs)) return;
+    const recordCandidate = (actualMs, source, schedOverrideMs, dedupWindowMs = 300000, isFreshDeparture = true) => {
+      if (!actualMs || Number.isNaN(actualMs) || hasDupNear(actualMs, dedupWindowMs)) return;
       const nearest = findNearestScheduledSlot(route, actualMs, Boolean(isPublicHoliday));
       let schedMs = schedOverrideMs || (nearest ? nearest.slotEpoch : null);
       let schedHm = schedMs ? getHktParts(schedMs).hmStr : (nearest ? nearest.hhmm : null);
@@ -2730,6 +2908,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         scheduledHm: schedHm,
         driftMin,
         source,
+        isFreshDeparture: Boolean(isFreshDeparture),
       });
     };
 
@@ -2742,7 +2921,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         const disappeared = nextMs === null && curRadar.vehicles.some((v) => v.justDeparted || v.routeProgress < 0.4);
         const withinReasonableWindow = prevMs - nowMs <= 600000 && nowMs - prevMs <= 600000;
         if ((jumped || disappeared) && withinReasonableWindow) {
-          recordCandidate(nowMs, "gps_inferred", prevMs);
+          recordCandidate(nowMs, "gps_inferred", prevMs, 300000, true);
         }
       }
 
@@ -2754,7 +2933,21 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
           nowMs - v.estDepartMs >= -60000 &&
           nowMs - v.estDepartMs <= 360000
         ) {
-          recordCandidate(v.estDepartMs, "gps_inferred", null);
+          recordCandidate(v.estDepartMs, "gps_inferred", null, 300000, true);
+        }
+      }
+    }
+
+    // Signal C: Active live GPS moving vehicle on any GPS route
+    for (const v of curRadar.vehicles) {
+      if (
+        !v.isEstimated &&
+        (v.status === "just_departed" || v.status === "moving") &&
+        typeof v.estDepartMs === "number"
+      ) {
+        const maxLookbackMs = Math.max(8, Math.min(45, (route.durationMin || 25) + 6)) * 60000;
+        if (nowMs - v.estDepartMs >= -60000 && nowMs - v.estDepartMs <= maxLookbackMs) {
+          recordCandidate(v.estDepartMs, "gps_inferred", null, 480000, false);
         }
       }
     }
@@ -2861,6 +3054,12 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       if (!out[i].isDotOnly) activeIdxs.push(i);
     }
     if (activeIdxs.length === 0) return out;
+    activeIdxs.sort(
+      (ia, ib) =>
+        (out[ia].rawY - out[ib].rawY) ||
+        (out[ia].rawX - out[ib].rawX) ||
+        String(out[ia].id).localeCompare(String(out[ib].id))
+    );
 
     const padX = 8;
     const padY = 7;
@@ -2950,6 +3149,13 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     return out;
   }
 
+  function getCandidatePriorityTier(c) {
+    if (!c || c.dayDelta > 0 || (typeof c.diffMin === "number" && c.diffMin > 90)) return 3;
+    if (c.source === "live_gps" || c.source === "manual_spotted") return 0;
+    if (c.source === "scheduled_api" || (c.source === "terminus_waiting" && !c.isEstimated)) return 1;
+    return 2;
+  }
+
   // Compute next arriving or departing bus at the 37 Conduit Road target stop per route family
   function computeNextForFamilies(families, allRoutes, radarByKey, nowMs, isPublicHoliday) {
     const refMs = typeof nowMs === "number" ? nowMs : Date.now();
@@ -2966,6 +3172,10 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         const rad = radarByKey && radarByKey[rKey] ? radarByKey[rKey] : null;
         const sampledEtas = rad && rad.sampledStopEtas ? rad.sampledStopEtas[targetStop.seq] : null;
         const directEtas = Array.isArray(sampledEtas) ? sampledEtas : [];
+        const apiAnswered = Boolean(
+          Array.isArray(sampledEtas) ||
+          (rad && rad.sampledStopEtas && Object.keys(rad.sampledStopEtas).length > 0)
+        );
 
         let chosen = null;
 
@@ -3069,6 +3279,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
               source: "schedule",
               isLive: false,
               isEstimated: true,
+              noLiveGpsConfirmed: Boolean(apiAnswered),
               dayDelta: ns.dayDelta,
               weekdayEn: ns.weekdayEn,
               weekdayTc: ns.weekdayTc,
@@ -3085,6 +3296,9 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
       if (famCandidates.length > 0) {
         famCandidates.sort((a, b) => {
+          const ta = getCandidatePriorityTier(a);
+          const tb = getCandidatePriorityTier(b);
+          if (ta !== tb) return ta - tb;
           if (a.diffSec !== b.diffSec) return a.diffSec - b.diffSec;
           if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
           if (a.isEstimated !== b.isEstimated) return a.isEstimated ? 1 : -1;
@@ -3095,6 +3309,9 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     }
 
     results.sort((a, b) => {
+      const ta = getCandidatePriorityTier(a);
+      const tb = getCandidatePriorityTier(b);
+      if (ta !== tb) return ta - tb;
       if (a.diffSec !== b.diffSec) return a.diffSec - b.diffSec;
       if (a.isLive !== b.isLive) return a.isLive ? -1 : 1;
       if (a.isEstimated !== b.isEstimated) return a.isEstimated ? 1 : -1;
@@ -3119,8 +3336,12 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
   function computeEtaWindow(diffMin, source, spreadMin = 0) {
     if (typeof diffMin !== "number" || !Number.isFinite(diffMin)) return null;
-    if (diffMin <= 0) return { min: 0, max: 1, isDue: true };
     const isGps = source === "live_gps" || source === "manual_spotted";
+    if (diffMin <= 0) {
+      return isGps
+        ? { min: 0, max: 1, isDue: true }
+        : { min: 0, max: 2, isDue: false, isSchedDue: true };
+    }
     const extra = isGps ? 0 : clamp(Math.round(spreadMin || 0), 0, 2);
     const lowPad = isGps ? (diffMin <= 2 ? 0 : 1) : (diffMin <= 2 ? 0 : diffMin <= 10 ? 1 : 2);
     const highPad = isGps
@@ -3135,6 +3356,12 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     const w = computeEtaWindow(diffMin, source, spreadMin);
     if (!w) return "";
     if (w.isDue) return lang === "tc" ? "即將到達" : "Due";
+    if (w.isSchedDue) {
+      if (source === "scheduled_est") {
+        return compact ? (lang === "tc" ? "約即開" : "~Sched") : (lang === "tc" ? "約即開 (班表)" : "~Due (Sched)");
+      }
+      return compact ? (lang === "tc" ? "按班表" : "Sched") : (lang === "tc" ? "無GPS · 班表" : "No GPS · Sched");
+    }
     const unit = compact ? (lang === "tc" ? "分" : "m") : (lang === "tc" ? " 分鐘" : " min");
     return `${w.min}–${w.max}${unit}`;
   }
@@ -3442,6 +3669,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     computeNextForFamilies,
     computeNextToConduit,
     computeNextFromConduit,
+    getCandidatePriorityTier,
     computeEtaWindow,
     formatEtaWindow,
     extractApiDataTimestampMs,
@@ -3479,6 +3707,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       upperSrcSpotted: "Spotted",
       upperSrcEst: "Est.",
       upperSrcSched: "Schedule",
+      upperSrcApiSched: "Scheduled",
+      upperSrcNoGps: "No Live GPS",
       upperNextGps: "Next GPS",
       upperThen: "Next",
       apiLive: "Live TD / Citybus GPS",
@@ -3523,6 +3753,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       mapSubCount: (m, w) => `${m} moving · ${w} waiting at terminus · Click any pin`,
       mapIsland: "Mid-Levels Focus",
       mapCross: "Full Corridor",
+      mapZoomFit: "Fit",
+      mapSwipeHint: "Drag/swipe map to pan",
       legendMoving: "Moving (GPS)",
       legendDeparted: "Just Left Terminus",
       legendWaiting: "At Terminus (未開出)",
@@ -3552,8 +3784,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       filterThisRoute: "This Route Only",
       filterAllRoutes: "All Routes",
       sampleBadge: "PREVIEW SAMPLE",
-      logMethodNote: "Live detection compares GMB Scheduled (未開出) vs real GPS progression when a minibus leaves early or late. Tap + Log Moving anytime to record manual observations.",
-      noLogsYet: "No departures logged yet. Turn on Watch Alerts or tap + Log Moving as buses depart.",
+      logMethodNote: "While this page is open, the radar automatically logs active GPS trips and fresh terminus departures in your browser (no background server logging when closed). Tap + Log Moving anytime to record manual sightings.",
+      noLogsYet: "No departures logged yet. Keep this page open during service hours to auto-capture live GPS trips, or tap + Log Moving.",
       periodLabels: { morning: "Morning (06–10)", midday: "Midday (10–16)", evening: "Evening (16–21)", late: "Late (21–06)" },
       footerSources: "Live Radar: HK TD GMB API (data.etagmb.gov.hk/eta/stop) · Citybus API (rt.data.gov.hk) · Road Waypoints: HK TD CSDI",
       footerDisclaimer: "Terminus departure detection compares GMB Scheduled (未開出) vs live GPS ETAs; arrival times track stops closest to 37 Conduit Road.",
@@ -3581,6 +3813,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       upperSrcSpotted: "已回報",
       upperSrcEst: "估算",
       upperSrcSched: "時間表",
+      upperSrcApiSched: "總站未開出",
+      upperSrcNoGps: "未見實時GPS",
       upperNextGps: "下班 GPS",
       upperThen: "隨後",
       apiLive: "運輸署 / 城巴實時 GPS",
@@ -3625,6 +3859,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       mapSubCount: (m, w) => `${m} 輛行駛中 · ${w} 班總站候客 · 點擊地圖圖標查看`,
       mapIsland: "半山聚焦",
       mapCross: "全段走廊",
+      mapZoomFit: "全覽",
+      mapSwipeHint: "拖曳/滑動地圖平移",
       legendMoving: "行駛中 (GPS)",
       legendDeparted: "剛剛開出",
       legendWaiting: "總站未開出",
@@ -3654,8 +3890,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       filterThisRoute: "只看此路線",
       filterAllRoutes: "顯示全部路線",
       sampleBadge: "預覽樣本",
-      logMethodNote: "偵測原理：當專線小巴司機因滿座提早或酌情延遲開出，運輸署實時數據會由「未開出」轉為實時GPS。亦可按「+ 記錄已開出」手動記錄觀察。",
-      noLogsYet: "暫未有開出紀錄。開啟響鬧提醒或於見到車輛開出時點擊「+ 記錄已開出」。",
+      logMethodNote: "開啟頁面期間，系統會自動從實時 GPS 捕捉行駛中及由總站開出班次，並儲存於本機瀏覽器（關閉分頁時無後台伺服器代為紀錄）。亦可按「+ 記錄已開出」手動記錄觀察。",
+      noLogsYet: "暫未有開出紀錄。服務時間內開啟頁面即可自動從實時 GPS 捕捉班次，或點擊「+ 記錄已開出」。",
       periodLabels: { morning: "早上 (06–10)", midday: "日間 (10–16)", evening: "黃昏 (16–21)", late: "夜間 (21–06)" },
       footerSources: "實時雷達: 運輸署小巴 API (data.etagmb.gov.hk/eta/stop) · 城巴 API (rt.data.gov.hk) · 路線座標: 運輸署 CSDI",
       footerDisclaimer: "開出偵測比對「未開出」與實時GPS變化；預計到達時間鎖定最接近干德道37號之站點。",
@@ -3694,6 +3930,12 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     } catch (_) {}
   }
 
+  const MAP_ZOOM_STEPS = [1, 1.4, 1.75, 2.2];
+
+  function getDefaultMapZoom() {
+    return typeof global.innerWidth === "number" && global.innerWidth <= 640 ? 1.75 : 1;
+  }
+
   const prefersDark =
     typeof global.matchMedia === "function" &&
     global.matchMedia("(prefers-color-scheme: dark)").matches;
@@ -3706,6 +3948,11 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     activeCategory: "gmb",
     selectedRouteKey: initialDir === "from_conduit" ? "3_out" : "3_in",
     mapRegion: "focus",
+    mapZoom: getDefaultMapZoom(),
+    mapZoomUserSet: false,
+    lastMapBackdropKey: "",
+    glideSec: 0,
+    lastMapCounts: { moving: 0, waiting: 0 },
     detailTab: "stops", // "stops" | "patterns" | "timetable"
     expandedEarlierStops: {}, // routeKey -> boolean
     logFilterAllRoutes: false,
@@ -3750,13 +3997,17 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       });
   }
 
-  function getEffectiveNowMs() {
-    if (!state.previewDaytime) return Date.now();
+  function getPreviewBaseMs() {
     // Deterministic Tuesday 2026-12-15 HKT (18:15 evening peak inbound; 08:15 AM peak outbound)
     const hh = state.direction === "to_conduit" ? 18 : 8;
     const mm = 15;
-    const base = Date.UTC(2026, 11, 15, hh, mm, 10) - HKT_OFFSET_MS;
-    const drift = Math.floor((Date.now() / 1000) % 25);
+    return Date.UTC(2026, 11, 15, hh, mm, 10) - HKT_OFFSET_MS;
+  }
+
+  function getEffectiveNowMs() {
+    if (!state.previewDaytime) return Date.now();
+    const base = getPreviewBaseMs();
+    const drift = Math.floor((Date.now() / 1000) % 45);
     return base + drift * 1000;
   }
 
@@ -3905,7 +4156,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
   function getRouteRadar(route, nowMs) {
     if (state.previewDaytime) {
-      const simMap = buildSimulatedStopMap(route, nowMs);
+      const simMap = buildSimulatedStopMap(route, getPreviewBaseMs());
       return inferRouteVehicles(route, simMap, nowMs, state.isPublicHoliday, []);
     }
     return inferRouteVehicles(
@@ -4026,6 +4277,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
   // Dual-wave multi-stop fetcher (batch /api/radar when proxy active; direct /eta/stop + CTB otherwise)
   async function fetchAllRadarData() {
+    state.glideSec = 0;
     if (state.previewDaytime) {
       renderAll();
       return;
@@ -4041,12 +4293,22 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
     // Index all GMB (routeId, routeSeq, stopSeq) mapped to a route key
     const gmbLookup = new Map(); // `${routeId}::${routeSeq}::${stopSeq}` -> [{ routeKey, stopSeq }]
+    const gmbTargetsByStopId = new Map(); // String(stopId) -> [{ routeKey, stopSeq }]
     const registerGmb = (route, seq) => {
       const key = `${route.routeId}::${route.routeSeq}::${seq}`;
       if (!gmbLookup.has(key)) gmbLookup.set(key, []);
       const targets = gmbLookup.get(key);
       if (!targets.some((x) => x.routeKey === route.key && x.stopSeq === seq)) {
         targets.push({ routeKey: route.key, stopSeq: seq });
+      }
+      const stObj = route.stops && route.stops.find((x) => x.seq === seq);
+      if (stObj && stObj.id) {
+        const sid = String(stObj.id);
+        if (!gmbTargetsByStopId.has(sid)) gmbTargetsByStopId.set(sid, []);
+        const sidTargets = gmbTargetsByStopId.get(sid);
+        if (!sidTargets.some((x) => x.routeKey === route.key && x.stopSeq === seq)) {
+          sidTargets.push({ routeKey: route.key, stopSeq: seq });
+        }
       }
     };
 
@@ -4108,6 +4370,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     const ingestGmbStopJson = (stopId, json) => {
       const entries = json && Array.isArray(json.data) ? json.data : [];
       const fetchNowMs = Date.now();
+      const seenTargets = new Set();
       for (const entry of entries) {
         const k = `${entry.route_id}::${entry.route_seq}::${entry.stop_seq}`;
         const targets = gmbLookup.get(k);
@@ -4121,6 +4384,20 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
           state.routeDataTimestamp[tgt.routeKey] = Math.max(state.routeDataTimestamp[tgt.routeKey] || 0, tsMs);
           state.routeFetchStatus[tgt.routeKey] = "ok";
           gmbRoutesFetched.add(tgt.routeKey);
+          seenTargets.add(`${tgt.routeKey}::${tgt.stopSeq}`);
+        }
+      }
+      const expectedTargets = gmbTargetsByStopId.get(String(stopId)) || [];
+      for (const tgt of expectedTargets) {
+        const tk = `${tgt.routeKey}::${tgt.stopSeq}`;
+        if (!seenTargets.has(tk)) {
+          if (!state.stopEtaCache[tgt.routeKey]) state.stopEtaCache[tgt.routeKey] = {};
+          state.stopEtaCache[tgt.routeKey][tgt.stopSeq] = [];
+          if (entries.length > 0 || (json && json.data)) {
+            state.routeDataTimestamp[tgt.routeKey] = Math.max(state.routeDataTimestamp[tgt.routeKey] || 0, fetchNowMs);
+            state.routeFetchStatus[tgt.routeKey] = "ok";
+            gmbRoutesFetched.add(tgt.routeKey);
+          }
         }
       }
     };
@@ -4258,15 +4535,28 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       const res = detectDepartureEvents(r, state.prevSnapshots[r.key], curRadar, nowMs, state.departureLogs, state.isPublicHoliday);
       state.prevSnapshots[r.key] = res.nextSnapshot;
       if (res.newEvents.length > 0) {
-        detectedEvents.push(...res.newEvents);
-        if (state.watchedKeys[r.key]) {
-          const ev = res.newEvents[0];
+        for (const ev of res.newEvents) {
+          detectedEvents.push({
+            id: ev.id,
+            routeKey: ev.routeKey,
+            code: ev.code,
+            direction: ev.direction,
+            actualEpochMs: ev.actualEpochMs,
+            actualHm: ev.actualHm,
+            hktPeriod: ev.hktPeriod,
+            scheduledHm: ev.scheduledHm,
+            driftMin: ev.driftMin,
+            source: ev.source,
+          });
+        }
+        const freshEv = res.newEvents.find((e) => e.isFreshDeparture);
+        if (freshEv && state.watchedKeys[r.key]) {
           const t = I18N[state.lang];
           const stopName = r.stops[0] ? (state.lang === "tc" ? r.stops[0].shortTc : r.stops[0].shortEn) : "";
-          const driftStr = typeof ev.driftMin === "number" && Math.abs(ev.driftMin) >= 2
+          const driftStr = typeof freshEv.driftMin === "number" && Math.abs(freshEv.driftMin) >= 2
             ? (state.lang === "tc"
-              ? `（較時間表${ev.driftMin < 0 ? "早" : "遲"} ${Math.abs(ev.driftMin)} 分鐘）`
-              : ` (${Math.abs(ev.driftMin)}m ${ev.driftMin < 0 ? "early" : "late"})`)
+              ? `（較時間表${freshEv.driftMin < 0 ? "早" : "遲"} ${Math.abs(freshEv.driftMin)} 分鐘）`
+              : ` (${Math.abs(freshEv.driftMin)}m ${freshEv.driftMin < 0 ? "early" : "late"})`)
             : "";
           state.activeToast = t.watchToast(r.badgeText, stopName, driftStr);
           playDepartureChime();
@@ -4282,6 +4572,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
     state.isFetching = false;
     state.countdownSec = 15;
+    state.glideSec = 0;
     if (refreshBtn) refreshBtn.classList.remove("spinning");
     renderAll();
   }
@@ -4309,12 +4600,17 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     const destShort = endStop ? (lang === "tc" ? endStop.shortTc : endStop.shortEn) : "";
     const isTargetEta = v.etaToTargetMin !== null && v.etaToTargetMin !== undefined;
     const prefMin = isTargetEta ? v.etaToTargetMin : v.etaToEndMin;
-    const etaSrc = v.status === "manual_spotted" ? "manual_spotted" : v.isEstimated ? "scheduled_est" : "live_gps";
-    const etaWin = prefMin !== null ? formatEtaWindow(prefMin, etaSrc, lang, 0, true) : null;
-    const targetLabel = isTargetEta ? t.toConduitShort : t.toEnd;
-    const etaTail = etaWin
-      ? (prefMin === 0 ? ` · ${etaWin} ${targetLabel}` : ` · ~${etaWin} ${targetLabel}`)
-      : "";
+    let etaTail = "";
+    if (prefMin !== null && prefMin !== undefined) {
+      const targetLabel = isTargetEta ? t.toConduitShort : t.toEnd;
+      if (!v.isEstimated) {
+        const exactEta = prefMin <= 0 ? t.due : `${prefMin} ${t.min}`;
+        etaTail = ` · ${exactEta} ${targetLabel}`;
+      } else {
+        const etaWin = formatEtaWindow(prefMin, "scheduled_est", lang, 0, true);
+        etaTail = prefMin === 0 ? ` · ${etaWin} ${targetLabel}` : ` · ~${etaWin} ${targetLabel}`;
+      }
+    }
     const prefix = !isTargetEta ? t.passedPrefix : "";
     if (v.fromStop && v.toStop && v.fromStop.seq !== v.toStop.seq) {
       const fNm = lang === "tc" ? v.fromStop.shortTc : v.fromStop.shortEn;
@@ -4438,32 +4734,53 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         const rad = radarLookup[c.routeKey];
         const hmStr = getHktParts(c.arrivalMs).hmStr;
         const isToday = c.dayDelta === 0;
-        const isSoon = isToday && c.diffMin <= 120;
-        const isLiveGps = c.source === "live_gps";
+        const isSoon = Boolean(isToday && c.diffMin <= 90);
+        const isUnconfirmedSched = Boolean(isSoon && c.source === "schedule");
+        const isApiSched = Boolean(
+          isSoon && (c.source === "scheduled_api" || (c.source === "terminus_waiting" && !c.isEstimated))
+        );
 
         let etaMain = "";
-        if (!isToday || c.diffMin > 120) {
+        if (!isSoon) {
           const dayLbl = isToday
             ? t.today
             : c.dayDelta === 1
             ? t.tomorrow
             : (state.lang === "tc" ? "星期" + c.weekdayTc : c.weekdayEn);
           etaMain = `${dayLbl} ${hmStr}`;
-        } else if (c.diffMin <= 0) {
-          etaMain = t.due;
+        } else if (c.source === "live_gps" || c.source === "manual_spotted") {
+          etaMain = c.diffMin <= 0 ? t.due : `${c.diffMin} ${t.min}`;
+        } else if (isUnconfirmedSched) {
+          etaMain = c.diffMin <= 0
+            ? (state.lang === "tc" ? "無實時GPS" : "No live GPS")
+            : (state.lang === "tc" ? `班表 ${hmStr}` : `Sched ${hmStr}`);
+        } else if (isApiSched) {
+          if (c.diffMin <= 0) {
+            etaMain = state.lang === "tc" ? `未開出 ${hmStr}` : `Sched ${hmStr}`;
+          } else {
+            const driftInfo = route ? formatDriftBadge(route, refMs, state.isPublicHoliday, activeLogs) : { extraSpreadMin: 0 };
+            etaMain = formatEtaWindow(c.diffMin, c.source, state.lang, driftInfo.extraSpreadMin, true);
+          }
         } else {
-          const driftInfo = route ? formatDriftBadge(route, refMs, state.isPublicHoliday, activeLogs) : { extraSpreadMin: 0 };
-          const etaWinStr = formatEtaWindow(c.diffMin, c.source, state.lang, driftInfo.extraSpreadMin, true);
-          etaMain = state.lang === "tc" ? `約 ${etaWinStr}` : `~${etaWinStr}`;
+          if (c.diffMin <= 0) {
+            etaMain = state.lang === "tc" ? `約 ${hmStr}` : `~${hmStr}`;
+          } else {
+            const driftInfo = route ? formatDriftBadge(route, refMs, state.isPublicHoliday, activeLogs) : { extraSpreadMin: 0 };
+            etaMain = formatEtaWindow(c.diffMin, c.source, state.lang, driftInfo.extraSpreadMin, true);
+          }
         }
 
-        const srcLbl =
-          c.source === "live_gps"
+        const isLiveGps = Boolean(isSoon && c.source === "live_gps");
+        const srcLbl = !isSoon
+          ? t.offStatus
+          : c.source === "live_gps"
           ? t.upperSrcLive
-          : c.source === "scheduled_api"
-          ? t.upperSrcSched
-          : c.source === "terminus_waiting"
-          ? t.upperSrcTerminus
+          : c.source === "manual_spotted"
+          ? t.upperSrcSpotted
+          : isApiSched
+          ? t.upperSrcApiSched
+          : isUnconfirmedSched
+          ? t.upperSrcNoGps
           : c.source === "scheduled_est"
           ? t.upperSrcEst
           : t.upperSrcSched;
@@ -4474,8 +4791,12 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
           ? `${hmStr} HKT · ${stopLbl}`
           : `${stopLbl} · ${formatDurationUntil(c.diffMin, state.lang)}`;
 
-        let locHtml = `<div class="upper-tile-loc muted"><span>${state.lang === "tc" ? "下班總站開出" : "Next scheduled trip"}</span></div>`;
-        if (isSoon && c.source === "live_gps" && rad && Array.isArray(rad.vehicles)) {
+        let originHintHtml = "";
+        let locHtml = `<div class="upper-tile-loc muted"><span>${state.lang === "tc" ? "下班參考班次" : "Next scheduled trip"}</span></div>`;
+        if (isSoon && isUnconfirmedSched) {
+          const noGpsTxt = state.lang === "tc" ? "未偵測到GPS車輛 · 僅供時間表參考" : "No GPS bus tracked · Timetable only";
+          locHtml = `<div class="upper-tile-loc muted"><span>${noGpsTxt}</span></div>`;
+        } else if (isSoon && c.source === "live_gps" && rad && Array.isArray(rad.vehicles)) {
           const veh = rad.vehicles.find((v) => v.etaToTargetMin !== null && v.etaToTargetMin !== undefined);
           if (veh) {
             let locTxt = "";
@@ -4502,15 +4823,28 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
             const appTxt = state.lang === "tc" ? `駛近 ${originShort}` : `Approaching ${originShort}`;
             locHtml = `<div class="upper-tile-loc"><span class="upper-tile-dot" style="background:${dotBg}"></span><span>${appTxt}</span></div>`;
           }
-        } else if (isSoon && (c.source === "scheduled_api" || c.source === "terminus_waiting" || (rad && rad.terminusNext)) && route && route.stops && route.stops[0]) {
+
+          if (route && route.stops[0] && route.stops[0].seq === 1 && rad.terminusNext && rad.terminusNext.diffMin <= 30) {
+            const termShort = state.lang === "tc" ? route.stops[0].shortTc : route.stops[0].shortEn;
+            const hintTxt = rad.terminusNext.diffMin <= 1
+              ? (state.lang === "tc" ? `${termShort}開：即將 (${rad.terminusNext.scheduledHm})` : `From ${termShort}: Now (${rad.terminusNext.scheduledHm})`)
+              : (state.lang === "tc" ? `${termShort}開：${rad.terminusNext.scheduledHm} (${rad.terminusNext.diffMin}分)` : `From ${termShort}: ${rad.terminusNext.scheduledHm} (${rad.terminusNext.diffMin}m)`);
+            originHintHtml = `<div class="upper-tile-origin tabular">${hintTxt}</div>`;
+          }
+        } else if (isSoon && (isApiSched || c.source === "scheduled_api" || c.source === "terminus_waiting" || (rad && rad.terminusNext)) && route && route.stops && route.stops[0]) {
           const originShort = state.lang === "tc" ? route.stops[0].shortTc : route.stops[0].shortEn;
-          const waitTxt = state.lang === "tc" ? `總站候車 (${originShort})` : `At ${originShort} (terminus)`;
+          const waitTxt = isApiSched
+            ? (state.lang === "tc" ? `於${originShort}候開 (未開出)` : `At ${originShort} (not departed)`)
+            : (state.lang === "tc" ? `總站候車 (${originShort})` : `At ${originShort} (terminus)`);
           locHtml = `<div class="upper-tile-loc muted"><span>${waitTxt}</span></div>`;
         }
 
         const colorClass = route ? route.colorVar : "route-3";
+        const isConfirmedNext = idx === 0 && isSoon && !isUnconfirmedSched && (
+          c.source === "live_gps" || c.source === "manual_spotted" || isApiSched
+        );
         return `
-          <button type="button" class="upper-arrival-tile${idx === 0 && isSoon ? " is-next" : ""}${state.selectedRouteKey === c.routeKey ? " is-selected" : ""}${!isSoon ? " is-off" : ""}" data-upper-route="${c.routeKey}">
+          <button type="button" class="upper-arrival-tile${isConfirmedNext ? " is-next" : ""}${state.selectedRouteKey === c.routeKey ? " is-selected" : ""}${isUnconfirmedSched ? " is-unconfirmed" : ""}${!isSoon ? " is-off" : ""}" data-upper-route="${c.routeKey}">
             <div class="upper-tile-top">
               <span class="route-badge xs ${colorClass}">${c.code}</span>
               <span class="upper-tile-src">${isLiveGps ? '<span class="upper-tile-src-dot" aria-hidden="true"></span>' : ""}${srcLbl}</span>
@@ -4518,6 +4852,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
             <div class="upper-tile-eta tabular">${etaMain}</div>
             <div class="upper-tile-clock tabular">${clockLine}</div>
             ${locHtml}
+            ${originHintHtml}
           </button>
         `;
       }).join("");
@@ -4581,6 +4916,228 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       : t.autoRefresh(state.countdownSec);
   }
 
+  function updateMapSubtitle(movingCount, waitingCount) {
+    const t = I18N[state.lang];
+    if (typeof movingCount === "number" && typeof waitingCount === "number") {
+      state.lastMapCounts = { moving: movingCount, waiting: waitingCount };
+    }
+    const m = state.lastMapCounts ? state.lastMapCounts.moving : 0;
+    const w = state.lastMapCounts ? state.lastMapCounts.waiting : 0;
+    const el = document.getElementById("map-panel-sub");
+    if (!el) return;
+    const base = t.mapSubCount(m, w);
+    el.textContent = (Number(state.mapZoom) || 1) > 1.01 ? `${base} · ${t.mapSwipeHint}` : base;
+  }
+
+  function applyMapZoom() {
+    const frame = document.getElementById("map-frame");
+    const svg = document.getElementById("corridor-svg");
+    const btnOut = document.getElementById("map-zoom-out");
+    const btnToggle = document.getElementById("map-zoom-toggle");
+    const btnIn = document.getElementById("map-zoom-in");
+    const t = I18N[state.lang];
+    const zoom = Number(state.mapZoom) || 1;
+    const isZoomed = zoom > 1.01;
+
+    if (svg) {
+      svg.style.width = isZoomed ? `${Math.round(zoom * 100)}%` : "100%";
+      svg.style.minWidth = "";
+    }
+    if (frame) {
+      frame.setAttribute("data-zoomed", isZoomed ? "true" : "false");
+      const allowPanY = isZoomed && (zoom > 1.8 || (typeof global.innerWidth === "number" && global.innerWidth > 640));
+      if (allowPanY) {
+        frame.setAttribute("data-pan-y", "true");
+      } else {
+        frame.removeAttribute("data-pan-y");
+      }
+    }
+    if (btnOut) btnOut.disabled = !isZoomed;
+    if (btnIn) btnIn.disabled = zoom >= MAP_ZOOM_STEPS[MAP_ZOOM_STEPS.length - 1] - 0.01;
+    if (btnToggle) {
+      btnToggle.textContent = isZoomed ? `${Number(zoom.toFixed(1))}×` : t.mapZoomFit;
+      btnToggle.classList.toggle("is-active", isZoomed);
+    }
+  }
+
+  function setMapZoom(nextZoom, preserveCenter = true) {
+    const frame = document.getElementById("map-frame");
+    let centerRatioX = 0.5;
+    let centerRatioY = 0.5;
+    if (preserveCenter && frame && frame.scrollWidth > 0 && frame.clientWidth > 0) {
+      centerRatioX = (frame.scrollLeft + frame.clientWidth * 0.5) / frame.scrollWidth;
+      centerRatioY = frame.scrollHeight > 0 ? (frame.scrollTop + frame.clientHeight * 0.5) / frame.scrollHeight : 0.5;
+    }
+
+    const maxZ = MAP_ZOOM_STEPS[MAP_ZOOM_STEPS.length - 1];
+    state.mapZoom = clamp(Number(nextZoom) || 1, 1, maxZ);
+    applyMapZoom();
+    updateMapSubtitle();
+
+    if (frame) {
+      if (state.mapZoom <= 1.01) {
+        frame.scrollLeft = 0;
+        frame.scrollTop = 0;
+      } else if (preserveCenter && frame.scrollWidth > frame.clientWidth) {
+        frame.scrollLeft = clamp(centerRatioX * frame.scrollWidth - frame.clientWidth * 0.5, 0, frame.scrollWidth - frame.clientWidth);
+        if (frame.getAttribute("data-pan-y") === "true" && frame.scrollHeight > frame.clientHeight) {
+          frame.scrollTop = clamp(centerRatioY * frame.scrollHeight - frame.clientHeight * 0.5, 0, frame.scrollHeight - frame.clientHeight);
+        }
+      }
+    }
+  }
+
+  function centerMapOnRoute(route, radar, smooth = true) {
+    if ((Number(state.mapZoom) || 1) <= 1.01 || !route) return;
+    const frame = document.getElementById("map-frame");
+    const svg = document.getElementById("corridor-svg");
+    if (!frame || !svg || !svg.clientWidth) return;
+
+    let targetPt = null;
+    if (radar && Array.isArray(radar.vehicles) && radar.vehicles.length > 0) {
+      targetPt =
+        radar.vehicles.find((v) => v.etaToTargetMin !== null && v.etaToTargetMin !== undefined) ||
+        radar.vehicles[0];
+    }
+    if (!targetPt && Array.isArray(route.stops) && route.stops.length > 0) {
+      targetPt =
+        route.stops.find((s) => s.seq === (route.targetStopSeq || route.defaultStopSeq)) ||
+        route.stops[0];
+    }
+    if (!targetPt || typeof targetPt.lat !== "number" || typeof targetPt.lng !== "number") return;
+
+    const p = projectHeroCoord(targetPt.lat, targetPt.lng);
+    const normX = clamp(p.x / 880, 0, 1);
+    const normY = clamp(p.y / 495, 0, 1);
+    const targetLeft = clamp(
+      normX * svg.clientWidth - frame.clientWidth * 0.5,
+      0,
+      Math.max(0, frame.scrollWidth - frame.clientWidth)
+    );
+    const canPanY = frame.getAttribute("data-pan-y") === "true" && frame.scrollHeight > frame.clientHeight;
+    const targetTop = canPanY
+      ? clamp(
+          normY * (svg.clientHeight || frame.scrollHeight) - frame.clientHeight * 0.5,
+          0,
+          Math.max(0, frame.scrollHeight - frame.clientHeight)
+        )
+      : frame.scrollTop;
+    if (typeof frame.scrollTo === "function") {
+      const opts = { left: targetLeft, behavior: smooth ? "smooth" : "auto" };
+      if (canPanY) opts.top = targetTop;
+      frame.scrollTo(opts);
+    } else {
+      frame.scrollLeft = targetLeft;
+      if (canPanY) frame.scrollTop = targetTop;
+    }
+  }
+
+  const lastPinCoords = new Map();
+
+  function reconcileRadarPinsLayer(pinsLayer, badgePins, isDark) {
+    if (!pinsLayer) return;
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    const existingById = new Map();
+    Array.from(pinsLayer.children).forEach((el) => {
+      const pid = el.getAttribute("data-pin-id");
+      if (pid) existingById.set(pid, el);
+      else pinsLayer.removeChild(el);
+    });
+
+    const activeIds = new Set();
+    const touchedNewOrJumped = [];
+
+    badgePins.forEach((p) => {
+      activeIds.add(p.id);
+      const pillText = p.pillText || (p.etaTag ? `${p.badge} · ${p.etaTag}` : p.badge);
+      const width = p.w || Math.max(46, Math.ceil(pillText.length * 6.9 + 14));
+      const height = p.h || (p.kind === "waiting" ? 21 : p.kind === "passed_target" ? 18 : 22);
+      const halfW = (width / 2).toFixed(1);
+      const halfH = (height / 2).toFixed(1);
+      const rx = Math.round(height / 2);
+      const isPulse = p.kind === "just_departed";
+      const isWaiting = p.kind === "waiting";
+      const isPassedTarget = p.kind === "passed_target";
+      const isSchedEst = p.kind === "scheduled_est";
+
+      let outer = existingById.get(p.id);
+      const isNew = !outer;
+      if (isNew) {
+        outer = document.createElementNS(SVG_NS, "g");
+        outer.setAttribute("data-pin-id", p.id);
+        outer.style.cursor = "pointer";
+        const moverG = document.createElementNS(SVG_NS, "g");
+        moverG.setAttribute("class", "pin-mover no-glide");
+        moverG.setAttribute("filter", "url(#radar-pin-shadow)");
+        outer.appendChild(moverG);
+        pinsLayer.appendChild(outer);
+      }
+
+      if (isPassedTarget) {
+        outer.setAttribute("class", "map-bus-pin is-passed");
+        outer.setAttribute("opacity", "0.78");
+      } else {
+        outer.setAttribute("class", isPulse ? "map-bus-pin is-pulsing" : "map-bus-pin");
+        outer.removeAttribute("opacity");
+      }
+      outer.setAttribute("data-radar-route", p.routeKey);
+
+      const moverG = outer.firstElementChild;
+      const pinTitle = p.tooltip ? `<title>${p.tooltip}</title>` : "";
+      const pinSig = `${p.kind}|${pillText}|${p.isSel ? 1 : 0}|${isDark ? 1 : 0}|${width.toFixed(1)}|${height}|${p.accentHex}|${p.textColor || ""}|${p.tooltip || ""}`;
+
+      if ((moverG.getAttribute("data-sig") || "") !== pinSig) {
+        moverG.setAttribute("data-sig", pinSig);
+        if (isWaiting) {
+          moverG.innerHTML = `
+            ${pinTitle}
+            <rect x="-${halfW}" y="-${halfH}" width="${width}" height="${height}" rx="${rx}" fill="${isDark ? "#0f172a" : "#ffffff"}" stroke="${p.accentHex}" stroke-width="${p.isSel ? 2.4 : 1.6}" stroke-dasharray="3 2" />
+            <text x="0" y="3.8" text-anchor="middle" fill="${p.accentHex}" font-size="11.5" font-weight="700">${pillText}</text>
+          `;
+        } else if (isPassedTarget) {
+          moverG.innerHTML = `
+            ${pinTitle}
+            <rect x="-${Number(halfW) + 2.5}" y="-${Number(halfH) + 2.5}" width="${width + 5}" height="${height + 5}" rx="${rx + 3}" fill="none" stroke="${isDark ? "#f8fafc" : "#0f172a"}" stroke-width="1.6" />
+            <rect x="-${halfW}" y="-${halfH}" width="${width}" height="${height}" rx="${rx}" fill="${p.accentHex}" stroke="${isDark ? "#94a3b8" : "#ffffff"}" stroke-width="1.4" stroke-dasharray="3 2" />
+            <text x="0" y="3.5" text-anchor="middle" fill="${p.textColor}" font-size="10.5" font-weight="700">${pillText}</text>
+          `;
+        } else {
+          moverG.innerHTML = `
+            ${pinTitle}
+            ${isPulse ? `<circle cx="0" cy="0" r="18" fill="${p.accentHex}" fill-opacity="0.22" class="pulse-ring" />` : ""}
+            ${p.isSel ? `<rect x="-${Number(halfW) + 3}" y="-${Number(halfH) + 3}" width="${width + 6}" height="${height + 6}" rx="${rx + 3}" fill="none" stroke="${isDark ? "#f8fafc" : "#0f172a"}" stroke-width="2" />` : ""}
+            <rect x="-${halfW}" y="-${halfH}" width="${width}" height="${height}" rx="${rx}" fill="${p.accentHex}" stroke="#ffffff" stroke-width="1.7" ${isSchedEst ? 'stroke-dasharray="4 3"' : ""} />
+            <text x="0" y="4" text-anchor="middle" fill="${p.textColor}" font-size="11.5" font-weight="800">${pillText}</text>
+          `;
+        }
+      }
+
+      const prev = lastPinCoords.get(p.id);
+      const jumped = !isNew && prev && Math.hypot(p.x - prev.x, p.y - prev.y) > 120;
+      if (isNew || jumped) {
+        moverG.classList.add("no-glide");
+        moverG.style.transform = `translate(${p.x}px, ${p.y}px)`;
+        touchedNewOrJumped.push(moverG);
+      } else {
+        moverG.classList.remove("no-glide");
+        moverG.style.transform = `translate(${p.x}px, ${p.y}px)`;
+      }
+      lastPinCoords.set(p.id, { x: p.x, y: p.y });
+    });
+
+    existingById.forEach((el, pid) => {
+      if (!activeIds.has(pid)) {
+        pinsLayer.removeChild(el);
+        lastPinCoords.delete(pid);
+      }
+    });
+
+    if (touchedNewOrJumped.length > 0) {
+      touchedNewOrJumped.forEach((mg) => { void mg.getBoundingClientRect(); });
+      touchedNewOrJumped.forEach((mg) => { mg.classList.remove("no-glide"); });
+    }
+  }
+
   function renderHeroRadarMap(routes, radars, nowMs) {
     const t = I18N[state.lang];
     const svg = document.getElementById("corridor-svg");
@@ -4604,7 +5161,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       totalMoving += rad.vehicles.length;
       if (rad.terminusNext) totalWaiting += 1;
     });
-    document.getElementById("map-panel-sub").textContent = t.mapSubCount(totalMoving, totalWaiting);
+    updateMapSubtitle(totalMoving, totalWaiting);
 
     const isDark = state.theme === "dark"
       ? true
@@ -4616,24 +5173,13 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
     const mapAssets = window.CONDUIT_MAP_ASSETS || {};
     const basemapHref = isDark ? (mapAssets.dark || mapAssets.light || "") : (mapAssets.light || "");
-    const bmTL = projectHeroCoord(MAP_BOUNDS_FULL.maxLat, MAP_BOUNDS_FULL.minLng);
-    const bmBR = projectHeroCoord(MAP_BOUNDS_FULL.minLat, MAP_BOUNDS_FULL.maxLng);
-    const bmW = Number((bmBR.x - bmTL.x).toFixed(1));
-    const bmH = Number((bmBR.y - bmTL.y).toFixed(1));
-    const basemapHtml = basemapHref
-      ? `<g clip-path="url(#map-clip)"><image href="${basemapHref}" x="${bmTL.x}" y="${bmTL.y}" width="${bmW}" height="${bmH}" preserveAspectRatio="none" /></g>`
-      : "";
 
-    const defsHtml = `
-      <defs>
-        <clipPath id="map-clip">
-          <rect x="0" y="0" width="880" height="495" />
-        </clipPath>
-        <filter id="radar-pin-shadow" x="-25%" y="-30%" width="150%" height="170%">
-          <feDropShadow dx="0" dy="2" stdDeviation="2.4" flood-color="#0f172a" flood-opacity="${isDark ? "0.48" : "0.22"}" />
-        </filter>
-      </defs>
-    `;
+    // Compute home beacon & landmark geometry outside backdropKey check so spreadMapPins always avoids them
+    const bagPt = projectHeroCoord(22.28081, 114.14797);
+    const homeTitle = state.lang === "tc" ? "干德道37號" : "37 Conduit Rd";
+    const homeBadgeW = state.lang === "tc" ? 80 : 94;
+    const homeHalfW = (homeBadgeW / 2).toFixed(1);
+    const homeBadgeY = Math.max(20, bagPt.y - 22);
 
     const landmarks = [
       { lat: 22.28030, lng: 114.14134, en: "Po Shan Rd", tc: "寶珊道", anchor: "end", dx: -10, dy: 28 },
@@ -4644,76 +5190,148 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       { lat: 22.27620, lng: 114.17250, en: "Wan Chai", tc: "灣仔", anchor: "end", dx: -6, dy: 20 },
     ];
 
-    const routePolylinePoints = (r) => {
-      if (Array.isArray(r.roadPath) && r.roadPath.length >= 2) {
-        return r.roadPath.map((pt) => {
-          const p = projectHeroCoord(pt[0], pt[1]);
+    const labelFill = isDark ? "#f1f5f9" : "#1e293b";
+    const labelHalo = isDark ? "#0f172a" : "#ffffff";
+    const visibleLandmarks = [];
+    const landmarksHtml = landmarks.map((lm) => {
+      const p = projectHeroCoord(lm.lat, lm.lng);
+      const lx = p.x + (lm.dx || 0);
+      const ly = p.y + lm.dy;
+      if (lx < 20 || lx > 860 || ly < 36 || ly > 486) return "";
+      const label = state.lang === "tc" ? lm.tc : lm.en;
+      visibleLandmarks.push({
+        x: lm.anchor === "end" ? lx - label.length * 3.6 : lx,
+        y: ly - 4,
+        w: label.length * 7.2 + 12,
+        h: 18,
+        hard: false,
+      });
+      return `<text x="${lx}" y="${ly}" text-anchor="${lm.anchor}" fill="${labelFill}" font-size="12" font-weight="700" paint-order="stroke" stroke="${labelHalo}" stroke-opacity="0.88" stroke-width="3.6" stroke-linejoin="round">${label}</text>`;
+    }).join("");
+
+    const backdropKey = [
+      isDark ? "dark" : "light",
+      basemapHref ? 1 : 0,
+      state.lang,
+      state.direction,
+      state.mapRegion,
+      mapSelRoute ? mapSelRoute.key : "none",
+      mapRoutes.map((r) => r.key).join(","),
+    ].join("|");
+
+    if (
+      svg &&
+      (state.lastMapBackdropKey !== backdropKey ||
+        !svg.querySelector("#radar-backdrop-layer") ||
+        !svg.querySelector("#radar-leaders-layer") ||
+        !svg.querySelector("#radar-pins-layer"))
+    ) {
+      const bmTL = projectHeroCoord(MAP_BOUNDS_FULL.maxLat, MAP_BOUNDS_FULL.minLng);
+      const bmBR = projectHeroCoord(MAP_BOUNDS_FULL.minLat, MAP_BOUNDS_FULL.maxLng);
+      const bmW = Number((bmBR.x - bmTL.x).toFixed(1));
+      const bmH = Number((bmBR.y - bmTL.y).toFixed(1));
+      const basemapHtml = basemapHref
+        ? `<g clip-path="url(#map-clip)"><image href="${basemapHref}" x="${bmTL.x}" y="${bmTL.y}" width="${bmW}" height="${bmH}" preserveAspectRatio="none" /></g>`
+        : "";
+
+      const defsHtml = `
+        <defs>
+          <clipPath id="map-clip">
+            <rect x="0" y="0" width="880" height="495" />
+          </clipPath>
+          <filter id="radar-pin-shadow" x="-25%" y="-30%" width="150%" height="170%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.4" flood-color="#0f172a" flood-opacity="${isDark ? "0.48" : "0.22"}" />
+          </filter>
+        </defs>
+      `;
+
+      const routePolylinePoints = (r) => {
+        if (Array.isArray(r.roadPath) && r.roadPath.length >= 2) {
+          return r.roadPath.map((pt) => {
+            const p = projectHeroCoord(pt[0], pt[1]);
+            return `${p.x},${p.y}`;
+          });
+        }
+        return r.stops.map((s) => {
+          const p = projectHeroCoord(s.lat, s.lng);
           return `${p.x},${p.y}`;
         });
+      };
+
+      const unselectedPathsHtml = mapRoutes
+        .filter((r) => !mapSelRoute || r.key !== mapSelRoute.key)
+        .map((r) => `<polyline
+            points="${routePolylinePoints(r).join(" ")}"
+            fill="none"
+            stroke="${r.accentHex}"
+            stroke-width="1.6"
+            stroke-opacity="${isDark ? 0.24 : 0.20}"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />`)
+        .join("");
+
+      let selectedPathHtml = "";
+      if (mapSelRoute) {
+        const selPts = routePolylinePoints(mapSelRoute).join(" ");
+        const casingStroke = isDark ? "#0f172a" : "#ffffff";
+        selectedPathHtml = `
+          <polyline points="${selPts}" fill="none" stroke="${casingStroke}" stroke-width="6.4" stroke-opacity="0.92" stroke-linecap="round" stroke-linejoin="round" />
+          <polyline points="${selPts}" fill="none" stroke="${mapSelRoute.accentHex}" stroke-width="3.6" stroke-opacity="0.98" stroke-linecap="round" stroke-linejoin="round" />
+        `;
       }
-      return r.stops.map((s) => {
-        const p = projectHeroCoord(s.lat, s.lng);
-        return `${p.x},${p.y}`;
-      });
-    };
 
-    const unselectedPathsHtml = mapRoutes
-      .filter((r) => !mapSelRoute || r.key !== mapSelRoute.key)
-      .map((r) => `<polyline
-          points="${routePolylinePoints(r).join(" ")}"
-          fill="none"
-          stroke="${r.accentHex}"
-          stroke-width="1.6"
-          stroke-opacity="${isDark ? 0.24 : 0.20}"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />`)
-      .join("");
+      let selectedStopsHtml = "";
+      if (mapSelRoute) {
+        selectedStopsHtml = mapSelRoute.stops.map((s) => {
+          const p = projectHeroCoord(s.lat, s.lng);
+          if (p.x < -8 || p.x > 888 || p.y < -8 || p.y > 503) return "";
+          const label = state.lang === "tc" ? s.shortTc : s.shortEn;
+          const isTarget = s.seq === mapSelRoute.targetStopSeq;
+          if (isTarget) {
+            return `<circle cx="${p.x}" cy="${p.y}" r="6.2" fill="#10b981" stroke="#ffffff" stroke-width="2.2"><title>#${s.seq} ${label} (${t.targetStopBadge})</title></circle>`;
+          }
+          return `<circle cx="${p.x}" cy="${p.y}" r="3.4" fill="${isDark ? "#0f172a" : "#ffffff"}" stroke="${mapSelRoute.accentHex}" stroke-width="1.8"><title>#${s.seq} ${label}</title></circle>`;
+        }).join("");
+      }
 
-    let selectedPathHtml = "";
-    if (mapSelRoute) {
-      const selPts = routePolylinePoints(mapSelRoute).join(" ");
-      const casingStroke = isDark ? "#0f172a" : "#ffffff";
-      selectedPathHtml = `
-        <polyline points="${selPts}" fill="none" stroke="${casingStroke}" stroke-width="6.4" stroke-opacity="0.92" stroke-linecap="round" stroke-linejoin="round" />
-        <polyline points="${selPts}" fill="none" stroke="${mapSelRoute.accentHex}" stroke-width="3.6" stroke-opacity="0.98" stroke-linecap="round" stroke-linejoin="round" />
+      const conduitBeaconHtml = `
+        <g>
+          <circle cx="${bagPt.x}" cy="${bagPt.y}" r="18" fill="#10b981" fill-opacity="0.18" />
+          <circle cx="${bagPt.x}" cy="${bagPt.y}" r="11" fill="#10b981" fill-opacity="0.28" />
+          <circle cx="${bagPt.x}" cy="${bagPt.y}" r="6.5" fill="#059669" stroke="#ffffff" stroke-width="2.5" filter="url(#radar-pin-shadow)" />
+          <g transform="translate(${bagPt.x}, ${homeBadgeY})" filter="url(#radar-pin-shadow)">
+            <rect x="-${homeHalfW}" y="-10" width="${homeBadgeW}" height="20" rx="10" fill="#059669" stroke="#ffffff" stroke-width="1.6" />
+            <text x="0" y="3.5" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800">${homeTitle}</text>
+          </g>
+        </g>
+      `;
+
+      const waterTextFill = isDark ? "#93c5fd" : "#1e4976";
+      const harbourHeader = `<text x="440" y="34" text-anchor="middle" fill="${waterTextFill}" fill-opacity="0.82" font-size="12" font-weight="600" letter-spacing="0.06em">${state.lang === "tc" ? "半山區西部 · 干德道37號巴士小巴走廊" : "Mid-Levels West · 37 Conduit Rd Transit Corridor"}</text>`;
+
+      state.lastMapBackdropKey = backdropKey;
+      lastPinCoords.clear();
+      svg.innerHTML = `
+        ${defsHtml}
+        <g id="radar-backdrop-layer">
+          <rect width="880" height="495" fill="var(--map-water)" />
+          ${basemapHtml}
+          ${harbourHeader}
+          ${unselectedPathsHtml}
+          ${selectedPathHtml}
+          ${selectedStopsHtml}
+          ${conduitBeaconHtml}
+          ${landmarksHtml}
+        </g>
+        <g id="radar-leaders-layer"></g>
+        <g id="radar-pins-layer"></g>
       `;
     }
 
-    let selectedStopsHtml = "";
-    if (mapSelRoute) {
-      selectedStopsHtml = mapSelRoute.stops.map((s) => {
-        const p = projectHeroCoord(s.lat, s.lng);
-        if (p.x < -8 || p.x > 888 || p.y < -8 || p.y > 503) return "";
-        const label = state.lang === "tc" ? s.shortTc : s.shortEn;
-        const isTarget = s.seq === mapSelRoute.targetStopSeq;
-        if (isTarget) {
-          return `<circle cx="${p.x}" cy="${p.y}" r="6.2" fill="#10b981" stroke="#ffffff" stroke-width="2.2"><title>#${s.seq} ${label} (${t.targetStopBadge})</title></circle>`;
-        }
-        return `<circle cx="${p.x}" cy="${p.y}" r="3.4" fill="${isDark ? "#0f172a" : "#ffffff"}" stroke="${mapSelRoute.accentHex}" stroke-width="1.8"><title>#${s.seq} ${label}</title></circle>`;
-      }).join("");
-    }
-
-    // Emerald 37 Conduit Road home beacon + crisp badge pill
-    const bagPt = projectHeroCoord(22.28081, 114.14797);
-    const homeTitle = state.lang === "tc" ? "干德道37號" : "37 Conduit Rd";
-    const homeBadgeW = state.lang === "tc" ? 80 : 94;
-    const homeHalfW = (homeBadgeW / 2).toFixed(1);
-    const homeBadgeY = Math.max(20, bagPt.y - 22);
-    const conduitBeaconHtml = `
-      <g>
-        <circle cx="${bagPt.x}" cy="${bagPt.y}" r="18" fill="#10b981" fill-opacity="0.18" />
-        <circle cx="${bagPt.x}" cy="${bagPt.y}" r="11" fill="#10b981" fill-opacity="0.28" />
-        <circle cx="${bagPt.x}" cy="${bagPt.y}" r="6.5" fill="#059669" stroke="#ffffff" stroke-width="2.5" filter="url(#radar-pin-shadow)" />
-        <g transform="translate(${bagPt.x}, ${homeBadgeY})" filter="url(#radar-pin-shadow)">
-          <rect x="-${homeHalfW}" y="-10" width="${homeBadgeW}" height="20" rx="10" fill="#059669" stroke="#ffffff" stroke-width="1.6" />
-          <text x="0" y="3.5" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800">${homeTitle}</text>
-        </g>
-      </g>
-    `;
-
-    // Build all live vehicle & terminus-waiting pins across visible minibus routes
+    // Build all live vehicle & terminus-waiting pins across visible routes
     const rawPins = [];
+    const seenPinIds = new Set();
     mapRoutes.forEach((r, idx) => {
       const rad = mapRadars[idx];
       const isSel = Boolean(mapSelRoute && r.key === mapSelRoute.key);
@@ -4738,6 +5356,9 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       if (rad.vehicles.length > 0) {
         rad.vehicles.forEach((v, vIdx) => {
           const pt = projectHeroCoord(v.lat, v.lng);
+          const baseId = v.id || `${r.key}_v_${vIdx}`;
+          const pinId = seenPinIds.has(baseId) ? `${baseId}_${vIdx}` : baseId;
+          seenPinIds.add(pinId);
           const isApproachingTarget = v.etaToTargetMin !== null && v.etaToTargetMin !== undefined;
           if (!isApproachingTarget) {
             const passedTip = state.lang === "tc"
@@ -4747,7 +5368,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
               const dotX = Number(clamp(pt.x, 14, 866).toFixed(1));
               const dotY = Number(clamp(pt.y, 40, 480).toFixed(1));
               rawPins.push({
-                id: `${r.key}_v_${vIdx}`,
+                id: pinId,
                 routeKey: r.key,
                 kind: "passed_dot",
                 isDotOnly: true,
@@ -4768,7 +5389,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
             } else {
               const clamped = clampEdge(pt, r.badgeText, 18);
               rawPins.push({
-                id: `${r.key}_v_${vIdx}`,
+                id: pinId,
                 routeKey: r.key,
                 kind: "passed_target",
                 isDotOnly: false,
@@ -4796,7 +5417,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
             : `${r.badgeText} · ~${v.etaToTargetMin <= 0 ? t.dueShort : `${v.etaToTargetMin}m`} to #37 Conduit`;
           const clamped = clampEdge(pt, baseText, 22);
           rawPins.push({
-            id: `${r.key}_v_${vIdx}`,
+            id: pinId,
             routeKey: r.key,
             kind: v.status,
             isDotOnly: false,
@@ -4828,8 +5449,10 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         const tooltip = state.lang === "tc"
           ? `${r.badgeText} 總站候車 · ${rad.terminusNext.scheduledHm} HKT`
           : `${r.badgeText} waiting at terminus · ${rad.terminusNext.scheduledHm} HKT`;
+        const termId = `${r.key}_term`;
+        seenPinIds.add(termId);
         rawPins.push({
-          id: `${r.key}_term`,
+          id: termId,
           routeKey: r.key,
           kind: "waiting",
           isDotOnly: false,
@@ -4849,25 +5472,6 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         });
       }
     });
-
-    const labelFill = isDark ? "#f1f5f9" : "#1e293b";
-    const labelHalo = isDark ? "#0f172a" : "#ffffff";
-    const visibleLandmarks = [];
-    const landmarksHtml = landmarks.map((lm) => {
-      const p = projectHeroCoord(lm.lat, lm.lng);
-      const lx = p.x + (lm.dx || 0);
-      const ly = p.y + lm.dy;
-      if (lx < 20 || lx > 860 || ly < 36 || ly > 486) return "";
-      const label = state.lang === "tc" ? lm.tc : lm.en;
-      visibleLandmarks.push({
-        x: lm.anchor === "end" ? lx - label.length * 3.6 : lx,
-        y: ly - 4,
-        w: label.length * 7.2 + 12,
-        h: 18,
-        hard: false,
-      });
-      return `<text x="${lx}" y="${ly}" text-anchor="${lm.anchor}" fill="${labelFill}" font-size="12" font-weight="700" paint-order="stroke" stroke="${labelHalo}" stroke-opacity="0.88" stroke-width="3.6" stroke-linejoin="round">${label}</text>`;
-    }).join("");
 
     const mapObstacles = [
       { x: bagPt.x, y: (bagPt.y + homeBadgeY) * 0.5, w: homeBadgeW + 14, h: Math.abs(bagPt.y - homeBadgeY) + 28, hard: true },
@@ -4893,72 +5497,18 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       return `<g class="map-pin-leader" pointer-events="none"><line x1="${p.rawX}" y1="${p.rawY}" x2="${p.x}" y2="${p.y}" stroke="${p.accentHex}" stroke-width="1.4" stroke-opacity="0.72" /><circle cx="${p.rawX}" cy="${p.rawY}" r="3.6" fill="${p.accentHex}" stroke="${isDark ? "#0f172a" : "#ffffff"}" stroke-width="1.4" /></g>`;
     }).join("");
 
-    const pinBadgesHtml = orderedPins.map((p) => {
-      if (p.kind === "passed_dot") return "";
-      const pinTitle = p.tooltip ? `<title>${p.tooltip}</title>` : "";
-      const pillText = p.pillText || (p.etaTag ? `${p.badge} · ${p.etaTag}` : p.badge);
-      const width = p.w || Math.max(46, Math.ceil(pillText.length * 6.9 + 14));
-      const height = p.h || 22;
-      const halfW = (width / 2).toFixed(1);
-      const halfH = (height / 2).toFixed(1);
-      const rx = Math.round(height / 2);
+    const leadersLayer = svg ? svg.querySelector("#radar-leaders-layer") : null;
+    if (leadersLayer && (leadersLayer.getAttribute("data-sig") || "") !== pinLeadersHtml) {
+      leadersLayer.setAttribute("data-sig", pinLeadersHtml);
+      leadersLayer.innerHTML = pinLeadersHtml;
+    }
 
-      if (p.kind === "waiting") {
-        return `
-          <g class="map-bus-pin" data-radar-route="${p.routeKey}" style="cursor:pointer;">
-            ${pinTitle}
-            <g transform="translate(${p.x}, ${p.y})" filter="url(#radar-pin-shadow)">
-              <rect x="-${halfW}" y="-${halfH}" width="${width}" height="${height}" rx="${rx}" fill="${isDark ? "#0f172a" : "#ffffff"}" stroke="${p.accentHex}" stroke-width="${p.isSel ? 2.4 : 1.6}" stroke-dasharray="3 2" />
-              <text x="0" y="3.8" text-anchor="middle" fill="${p.accentHex}" font-size="11.5" font-weight="700">${pillText}</text>
-            </g>
-          </g>
-        `;
-      }
+    const pinsLayer = svg ? svg.querySelector("#radar-pins-layer") : null;
+    if (pinsLayer) {
+      reconcileRadarPinsLayer(pinsLayer, orderedPins.filter((p) => p.kind !== "passed_dot"), isDark);
+    }
 
-      if (p.kind === "passed_target") {
-        return `
-          <g class="map-bus-pin is-passed" data-radar-route="${p.routeKey}" style="cursor:pointer;" opacity="0.78">
-            ${pinTitle}
-            <g transform="translate(${p.x}, ${p.y})" filter="url(#radar-pin-shadow)">
-              <rect x="-${Number(halfW) + 2.5}" y="-${Number(halfH) + 2.5}" width="${width + 5}" height="${height + 5}" rx="${rx + 3}" fill="none" stroke="${isDark ? "#f8fafc" : "#0f172a"}" stroke-width="1.6" />
-              <rect x="-${halfW}" y="-${halfH}" width="${width}" height="${height}" rx="${rx}" fill="${p.accentHex}" stroke="${isDark ? "#94a3b8" : "#ffffff"}" stroke-width="1.4" stroke-dasharray="3 2" />
-              <text x="0" y="3.5" text-anchor="middle" fill="${p.textColor}" font-size="10.5" font-weight="700">${pillText}</text>
-            </g>
-          </g>
-        `;
-      }
-
-      const isPulse = p.kind === "just_departed";
-      const isSchedEst = p.kind === "scheduled_est";
-      return `
-        <g class="map-bus-pin ${isPulse ? "is-pulsing" : ""}" data-radar-route="${p.routeKey}" style="cursor:pointer;">
-          ${pinTitle}
-          <g transform="translate(${p.x}, ${p.y})" filter="url(#radar-pin-shadow)">
-            ${isPulse ? `<circle cx="0" cy="0" r="18" fill="${p.accentHex}" fill-opacity="0.22" class="pulse-ring" />` : ""}
-            ${p.isSel ? `<rect x="-${Number(halfW) + 3}" y="-${Number(halfH) + 3}" width="${width + 6}" height="${height + 6}" rx="${rx + 3}" fill="none" stroke="${isDark ? "#f8fafc" : "#0f172a"}" stroke-width="2" />` : ""}
-            <rect x="-${halfW}" y="-${halfH}" width="${width}" height="${height}" rx="${rx}" fill="${p.accentHex}" stroke="#ffffff" stroke-width="1.7" ${isSchedEst ? 'stroke-dasharray="4 3"' : ""} />
-            <text x="0" y="4" text-anchor="middle" fill="${p.textColor}" font-size="11.5" font-weight="800">${pillText}</text>
-          </g>
-        </g>
-      `;
-    }).join("");
-    const pinsHtml = pinLeadersHtml + pinBadgesHtml;
-
-    const waterTextFill = isDark ? "#93c5fd" : "#1e4976";
-    const harbourHeader = `<text x="440" y="34" text-anchor="middle" fill="${waterTextFill}" fill-opacity="0.82" font-size="12" font-weight="600" letter-spacing="0.06em">${state.lang === "tc" ? "半山區西部 · 干德道37號巴士小巴走廊" : "Mid-Levels West · 37 Conduit Rd Transit Corridor"}</text>`;
-
-    svg.innerHTML = `
-      ${defsHtml}
-      <rect width="880" height="495" fill="var(--map-water)" />
-      ${basemapHtml}
-      ${harbourHeader}
-      ${unselectedPathsHtml}
-      ${selectedPathHtml}
-      ${selectedStopsHtml}
-      ${conduitBeaconHtml}
-      ${landmarksHtml}
-      ${pinsHtml}
-    `;
+    applyMapZoom();
 
     // Selected-bus Callout Bar directly beneath Hero Map
     const callout = document.getElementById("map-callout");
@@ -4967,7 +5517,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       return;
     }
     const selIdx = routes.findIndex((r) => r.key === selRoute.key);
-    const selRad = selIdx >= 0 ? radars[selIdx] : getRouteRadar(selRoute, getEffectiveNowMs());
+    const selRad = selIdx >= 0 ? radars[selIdx] : getRouteRadar(selRoute, refMs);
     const selTitle = state.lang === "tc" ? selRoute.titleTc : selRoute.titleEn;
     let calloutDesc = "";
     if (selRad.vehicles.length > 0) {
@@ -4981,7 +5531,9 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     } else if (selRad.nextService) {
       const ns = selRad.nextService;
       const dLbl = ns.dayDelta === 0 ? t.today : ns.dayDelta === 1 ? t.tomorrow : (state.lang === "tc" ? `星期${ns.weekdayTc}` : ns.weekdayEn);
-      calloutDesc = `${t.waitingStatus} · ${dLbl} ${ns.hhmm} HKT (${formatDurationUntil(ns.diffMin, state.lang)})`;
+      calloutDesc = state.lang === "tc"
+        ? `未見實時GPS · 參考班表 ${dLbl} ${ns.hhmm} HKT`
+        : `No live GPS · Sched ${dLbl} ${ns.hhmm} HKT`;
     } else {
       calloutDesc = t.offStatus;
     }
@@ -5052,9 +5604,12 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       } else if (rad.vehicles.some((v) => v.status === "approaching")) {
         statusClass = "moving";
         statusLabel = t.approachingStatus;
-      } else if (rad.terminusNext || (rad.nextService && rad.nextService.dayDelta === 0 && rad.nextService.diffMin <= 60)) {
+      } else if (rad.terminusNext) {
         statusClass = "waiting";
         statusLabel = t.waitingStatus;
+      } else if (rad.nextService && rad.nextService.dayDelta === 0 && rad.nextService.diffMin <= 60) {
+        statusClass = "off";
+        statusLabel = state.lang === "tc" ? "未見實時GPS" : "No Live GPS";
       }
 
       const orderedVehicles = [...rad.vehicles].sort((a, b) => {
@@ -5077,7 +5632,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         : rad.terminusNext
         ? `<div class="bus-loc-item muted tabular">${t.nextFromTerminus}: <strong>${rad.terminusNext.scheduledHm} HKT</strong> (${formatDurationUntil(rad.terminusNext.diffMin, state.lang)})</div>`
         : rad.nextService
-        ? `<div class="bus-loc-item muted tabular">${t.waitingStatus}: ${rad.nextService.dayDelta === 0 ? t.today : rad.nextService.dayDelta === 1 ? t.tomorrow : (state.lang === "tc" ? "星期" + rad.nextService.weekdayTc : rad.nextService.weekdayEn)} ${rad.nextService.hhmm} HKT</div>`
+        ? `<div class="bus-loc-item muted tabular">${state.lang === "tc" ? "未偵測到實時GPS班次 · 參考班表:" : "No live GPS bus tracked · Timetable:"} ${rad.nextService.dayDelta === 0 ? t.today : rad.nextService.dayDelta === 1 ? t.tomorrow : (state.lang === "tc" ? "星期" + rad.nextService.weekdayTc : rad.nextService.weekdayEn)} ${rad.nextService.hhmm} HKT</div>`
         : `<div class="bus-loc-item muted">${t.noSunPh}</div>`;
 
       const startStop = route.stops[0];
@@ -5394,7 +5949,13 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
               </li>
             `;
           }).join("")}</ul>`
-        : `<p class="patterns-empty">${t.noLogsYet}</p>`;
+        : `<p class="patterns-empty">${
+          !state.logFilterAllRoutes && activeLogs.length > 0
+            ? (state.lang === "tc"
+              ? `${route.badgeText} 暫未有紀錄（其他路線已有 ${activeLogs.length} 條紀錄，可按上方「${t.filterAllRoutes}」查看）。`
+              : `0 trips logged for ${route.badgeText} yet (${activeLogs.length} logged on other routes — tap ${t.filterAllRoutes} above).`)
+            : t.noLogsYet
+        }</p>`;
 
       body.innerHTML = `
         <div class="patterns-wrap">
@@ -5540,6 +6101,91 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       });
     }
 
+    let mapDrag = null;
+    let suppressNextMapClick = false;
+    const mapFrame = document.getElementById("map-frame");
+    if (mapFrame) {
+      mapFrame.addEventListener("pointerdown", (e) => {
+        if (e.pointerType !== "mouse" || e.button !== 0 || (Number(state.mapZoom) || 1) <= 1.01) return;
+        mapDrag = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          scrollLeft: mapFrame.scrollLeft,
+          scrollTop: mapFrame.scrollTop,
+          moved: false,
+        };
+      });
+      mapFrame.addEventListener("pointermove", (e) => {
+        if (!mapDrag || e.pointerId !== mapDrag.pointerId) return;
+        const dx = e.clientX - mapDrag.startX;
+        const dy = e.clientY - mapDrag.startY;
+        if (!mapDrag.moved && Math.hypot(dx, dy) > 5) {
+          mapDrag.moved = true;
+          mapFrame.classList.add("is-dragging");
+        }
+        if (mapDrag.moved) {
+          mapFrame.scrollLeft = mapDrag.scrollLeft - dx;
+          if (mapFrame.getAttribute("data-pan-y") === "true") {
+            mapFrame.scrollTop = mapDrag.scrollTop - dy;
+          }
+        }
+      });
+      const endMapDrag = (e) => {
+        if (!mapDrag || e.pointerId !== mapDrag.pointerId) return;
+        if (mapDrag.moved) {
+          suppressNextMapClick = true;
+          setTimeout(() => { suppressNextMapClick = false; }, 0);
+        }
+        mapFrame.classList.remove("is-dragging");
+        mapDrag = null;
+      };
+      mapFrame.addEventListener("pointerup", endMapDrag);
+      mapFrame.addEventListener("pointercancel", endMapDrag);
+    }
+
+    const zoomOutBtn = document.getElementById("map-zoom-out");
+    if (zoomOutBtn) {
+      zoomOutBtn.addEventListener("click", () => {
+        state.mapZoomUserSet = true;
+        const cur = Number(state.mapZoom) || 1;
+        const prevSteps = MAP_ZOOM_STEPS.filter((z) => z < cur - 0.01);
+        const next = prevSteps.length > 0 ? prevSteps[prevSteps.length - 1] : 1;
+        setMapZoom(next, true);
+      });
+    }
+
+    const zoomInBtn = document.getElementById("map-zoom-in");
+    if (zoomInBtn) {
+      zoomInBtn.addEventListener("click", () => {
+        state.mapZoomUserSet = true;
+        const cur = Number(state.mapZoom) || 1;
+        const nextStep = MAP_ZOOM_STEPS.find((z) => z > cur + 0.01);
+        const next = typeof nextStep === "number" ? nextStep : MAP_ZOOM_STEPS[MAP_ZOOM_STEPS.length - 1];
+        setMapZoom(next, true);
+      });
+    }
+
+    const zoomToggleBtn = document.getElementById("map-zoom-toggle");
+    if (zoomToggleBtn) {
+      zoomToggleBtn.addEventListener("click", () => {
+        state.mapZoomUserSet = true;
+        const next = (Number(state.mapZoom) || 1) > 1.01 ? 1 : 1.75;
+        setMapZoom(next, next > 1);
+      });
+    }
+
+    global.addEventListener("resize", () => {
+      if (!state.mapZoomUserSet) {
+        const next = getDefaultMapZoom();
+        if (Math.abs((Number(state.mapZoom) || 1) - next) > 0.01) {
+          state.mapZoom = next;
+          applyMapZoom();
+          updateMapSubtitle();
+        }
+      }
+    });
+
     document.getElementById("lang-toggle").addEventListener("click", () => {
       state.lang = state.lang === "en" ? "tc" : "en";
       saveStorage("cr37_lang", state.lang);
@@ -5596,6 +6242,10 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     });
 
     document.getElementById("corridor-svg").addEventListener("click", (e) => {
+      if (suppressNextMapClick) {
+        suppressNextMapClick = false;
+        return;
+      }
       const pin = e.target.closest("[data-radar-route]");
       if (!pin) return;
       state.selectedRouteKey = pin.getAttribute("data-radar-route");
@@ -5619,6 +6269,9 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       }
       state.selectedRouteKey = rk;
       renderAll();
+      if (clickedRoute) {
+        centerMapOnRoute(clickedRoute, getRouteRadar(clickedRoute, getEffectiveNowMs()), true);
+      }
       if (needsFetch) fetchAllRadarData();
     });
 
@@ -5644,8 +6297,13 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       }
       const card = e.target.closest("[data-route-key]");
       if (card) {
-        state.selectedRouteKey = card.getAttribute("data-route-key");
+        const rk = card.getAttribute("data-route-key");
+        state.selectedRouteKey = rk;
         renderAll();
+        const rObj = getRouteByKey(rk);
+        if (rObj) {
+          centerMapOnRoute(rObj, getRouteRadar(rObj, getEffectiveNowMs()), true);
+        }
         if (typeof global.innerWidth === "number" && global.innerWidth <= 920) {
           const dp = document.getElementById("detail-panel");
           if (dp && dp.scrollIntoView) dp.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -5761,12 +6419,28 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     }
   }
 
+  function glideRadarTick(nowMs) {
+    if (typeof document !== "undefined" && document.hidden) return;
+    const frame = document.getElementById("map-frame");
+    if (frame && frame.classList && frame.classList.contains("is-dragging")) return;
+
+    const refMs = typeof nowMs === "number" ? nowMs : getEffectiveNowMs();
+    const routes = getActiveRoutes();
+    if (!routes.some((r) => r.key === state.selectedRouteKey) && routes.length > 0) {
+      state.selectedRouteKey = routes[0].key;
+    }
+    const radars = routes.map((r) => getRouteRadar(r, refMs));
+    renderSummaryStrip(routes, radars, refMs);
+    renderHeroRadarMap(routes, radars, refMs);
+  }
+
   function startTicker() {
     setInterval(() => {
       if (!state.previewDaytime) {
         state.countdownSec -= 1;
         if (state.countdownSec <= 0) {
           state.countdownSec = 15;
+          state.glideSec = 0;
           fetchAllRadarData();
           return;
         }
@@ -5780,6 +6454,12 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         updEl.textContent = I18N[state.lang].autoRefresh(state.countdownSec);
       }
       updateFreshnessBadges(nowMs);
+
+      state.glideSec = (state.glideSec || 0) + 1;
+      if (state.glideSec >= 5) {
+        state.glideSec = 0;
+        glideRadarTick(nowMs);
+      }
     }, 1000);
   }
 
