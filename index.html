@@ -1501,6 +1501,81 @@ input:focus-visible {
   filter: invert(0.85);
 }
 
+.map-focus-bar {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 28;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.16);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+[data-theme="dark"] .map-focus-bar {
+  background: rgba(15, 23, 42, 0.88);
+  border-color: rgba(148, 163, 184, 0.30);
+}
+
+.map-focus-bar.is-isolated {
+  border-color: hsla(160, 84%, 39%, 0.55);
+  box-shadow: 0 4px 14px rgba(5, 150, 105, 0.22);
+}
+
+.map-focus-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.map-focus-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.map-focus-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.map-focus-btn:hover {
+  background-color: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.map-focus-bar.is-isolated .map-focus-btn {
+  background-color: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.map-focus-bar.is-isolated .map-focus-btn:hover {
+  background-color: #047857;
+  border-color: #047857;
+}
+
 @media (max-width: 640px) {
   .app-main {
     padding: 10px 10px 28px;
@@ -2355,6 +2430,7 @@ input:focus-visible {
 
       <div id="map-frame" class="map-frame">
         <div id="live-map-canvas" class="live-map-canvas" aria-label="Interactive live bus and minibus map around 37 Conduit Road"></div>
+        <div id="map-focus-bar" class="map-focus-bar" aria-live="polite"></div>
         <svg id="corridor-svg" class="corridor-svg" viewBox="0 0 880 495" role="img" aria-label="Live bus and minibus positions around 37 Conduit Road"></svg>
       </div>
 
@@ -3950,7 +4026,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     return Math.hypot((a.lat - b.lat) * 110540, (a.lng - b.lng) * 102900);
   }
 
-  function buildGlRouteGeoJson(mapRoutes, mapSelRoute, lang) {
+  function buildGlRouteGeoJson(mapRoutes, mapSelRoute, lang, options) {
+    const showOtherRoutes = Boolean(options && options.showOtherRoutes);
     const unselectedFeatures = [];
     const routesList = Array.isArray(mapRoutes) ? mapRoutes : [];
 
@@ -3999,22 +4076,24 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       return cl && cl.codes.length > 0 ? cl.codes.join(" · ") : fallbackCode;
     };
 
-    for (const r of routesList) {
-      if (!r || (mapSelRoute && r.key === mapSelRoute.key)) continue;
-      const pts = getRoutePolylinePoints(r);
-      if (pts.length < 2) continue;
-      unselectedFeatures.push({
-        type: "Feature",
-        properties: {
-          routeKey: r.key,
-          accentHex: r.accentHex,
-          isDashed: false,
-        },
-        geometry: {
-          type: "LineString",
-          coordinates: pts.map((pt) => [pt.lng, pt.lat]),
-        },
-      });
+    if (showOtherRoutes) {
+      for (const r of routesList) {
+        if (!r || (mapSelRoute && r.key === mapSelRoute.key)) continue;
+        const pts = getRoutePolylinePoints(r);
+        if (pts.length < 2) continue;
+        unselectedFeatures.push({
+          type: "Feature",
+          properties: {
+            routeKey: r.key,
+            accentHex: r.accentHex,
+            isDashed: false,
+          },
+          geometry: {
+            type: "LineString",
+            coordinates: pts.map((pt) => [pt.lng, pt.lat]),
+          },
+        });
+      }
     }
 
     const selectedFeatures = [];
@@ -4064,29 +4143,31 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     }
 
     const otherStopFeatures = [];
-    for (const cl of clusters) {
-      const overlapsSelected = selectedStopsRef.some(
-        (sp) => (cl.ids.has(String(sp.id)) && approxStopDistM(cl, sp) <= 150) || approxStopDistM(cl, sp) <= 38
-      );
-      if (overlapsSelected) continue;
-      otherStopFeatures.push({
-        type: "Feature",
-        properties: {
-          seq: cl.bestSeq,
-          routeKey: cl.bestRouteKey,
-          routeCode: cl.codes[0] || "",
-          shortLabel: lang === "tc" ? cl.shortTc : cl.shortEn,
-          fullName: lang === "tc" ? cl.nameTc : cl.nameEn,
-          accentHex: cl.bestAccentHex,
-          isTerminus: Boolean(cl.isTerminus),
-          isTarget: Boolean(cl.isTarget),
-          routesSummary: cl.codes.join(" · "),
-        },
-        geometry: {
-          type: "Point",
-          coordinates: [cl.lng, cl.lat],
-        },
-      });
+    if (showOtherRoutes) {
+      for (const cl of clusters) {
+        const overlapsSelected = selectedStopsRef.some(
+          (sp) => (cl.ids.has(String(sp.id)) && approxStopDistM(cl, sp) <= 150) || approxStopDistM(cl, sp) <= 38
+        );
+        if (overlapsSelected) continue;
+        otherStopFeatures.push({
+          type: "Feature",
+          properties: {
+            seq: cl.bestSeq,
+            routeKey: cl.bestRouteKey,
+            routeCode: cl.codes[0] || "",
+            shortLabel: lang === "tc" ? cl.shortTc : cl.shortEn,
+            fullName: lang === "tc" ? cl.nameTc : cl.nameEn,
+            accentHex: cl.bestAccentHex,
+            isTerminus: Boolean(cl.isTerminus),
+            isTarget: Boolean(cl.isTarget),
+            routesSummary: cl.codes.join(" · "),
+          },
+          geometry: {
+            type: "Point",
+            coordinates: [cl.lng, cl.lat],
+          },
+        });
+      }
     }
 
     return {
@@ -4208,6 +4289,13 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       mapCross: "Full Corridor",
       mapZoomFit: "Fit",
       mapSwipeHint: "Drag/swipe map to pan",
+      mapFocusedOnly: (code) => `${code} route only`,
+      mapShowAllBuses: "Show all",
+      mapRouteShown: (code) => `Route ${code}`,
+      mapAllBusesLabel: "All buses",
+      mapAllLinesShown: "All routes",
+      mapShowAllLinesBtn: "All routes",
+      mapSingleLineBtn: "Selected only",
       legendMoving: "Moving (GPS)",
       legendDeparted: "Just Left Terminus",
       legendWaiting: "At Terminus (未開出)",
@@ -4314,6 +4402,13 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       mapCross: "全段走廊",
       mapZoomFit: "全覽",
       mapSwipeHint: "拖曳/滑動地圖平移",
+      mapFocusedOnly: (code) => `只顯示 ${code} 路線`,
+      mapShowAllBuses: "顯示全部",
+      mapRouteShown: (code) => `${code} 路線`,
+      mapAllBusesLabel: "全部巴士",
+      mapAllLinesShown: "顯示全部路線",
+      mapShowAllLinesBtn: "全部路線",
+      mapSingleLineBtn: "只顯示所選",
       legendMoving: "行駛中 (GPS)",
       legendDeparted: "剛剛開出",
       legendWaiting: "總站未開出",
@@ -4401,6 +4496,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     activeCategory: "gmb",
     selectedRouteKey: initialDir === "from_conduit" ? "3_out" : "3_in",
     mapRegion: "focus",
+    mapIsolateBus: false,
+    mapShowAllLines: false,
     mapZoom: getDefaultMapZoom(),
     mapZoomUserSet: false,
     lastMapBackdropKey: "",
@@ -5409,8 +5506,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       let maxLng = -Infinity;
       let minLat = Infinity;
       let maxLat = -Infinity;
-      const mRoutes = glMapState.lastPayload && Array.isArray(glMapState.lastPayload.mapRoutes)
-        ? glMapState.lastPayload.mapRoutes
+      const mRoutes = glMapState.lastPayload
+        ? (glMapState.lastPayload.fitRoutes || glMapState.lastPayload.mapRoutes || [])
         : [];
       for (const r of mRoutes) {
         for (const pt of getRoutePolylinePoints(r)) {
@@ -5510,7 +5607,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       map.addSource("corridor-selected-stops", { type: "geojson", data: emptyFc });
     }
 
-    const unselectedOpacity = isDark ? 0.38 : 0.32;
+    const unselectedOpacity = isDark ? 0.24 : 0.20;
     const casingColor = isDark ? "#0f172a" : "#ffffff";
 
     if (!map.getLayer("corridor-routes-unselected-solid")) {
@@ -5521,7 +5618,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         layout: { "line-cap": "round", "line-join": "round" },
         paint: {
           "line-color": ["get", "accentHex"],
-          "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.8, 15, 3.2],
+          "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.4, 15, 2.4],
           "line-opacity": unselectedOpacity,
         },
       });
@@ -5586,29 +5683,6 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
           "circle-color": ["case", ["==", ["get", "isTarget"], true], "#10b981", casingColor],
           "circle-stroke-color": ["case", ["==", ["get", "isTarget"], true], "#ffffff", ["get", "accentHex"]],
           "circle-stroke-width": ["case", ["==", ["get", "isTarget"], true], 2.6, ["==", ["get", "isTerminus"], true], 2.8, 2.0],
-        },
-      });
-    }
-    if (!map.getLayer("corridor-other-stops-labels")) {
-      map.addLayer({
-        id: "corridor-other-stops-labels",
-        type: "symbol",
-        source: "corridor-other-stops",
-        minzoom: 14.4,
-        layout: {
-          "text-field": ["get", "shortLabel"],
-          "text-font": ["Noto Sans Regular"],
-          "text-size": 10.5,
-          "text-variable-anchor": ["top", "bottom", "left", "right"],
-          "text-radial-offset": 0.75,
-          "text-justify": "auto",
-          "text-allow-overlap": false,
-          "text-optional": true,
-        },
-        paint: {
-          "text-color": isDark ? "#cbd5e1" : "#475569",
-          "text-halo-color": isDark ? "rgba(15, 23, 42, 0.92)" : "rgba(255, 255, 255, 0.92)",
-          "text-halo-width": 1.6,
         },
       });
     }
@@ -5689,6 +5763,21 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         hard: true,
       });
     }
+    const focusEl = document.getElementById("map-focus-bar");
+    const frameEl = document.getElementById("map-frame");
+    if (focusEl && frameEl) {
+      const fb = focusEl.getBoundingClientRect();
+      const fr = frameEl.getBoundingClientRect();
+      if (fb.width > 0 && fb.height > 0 && fr.width > 0) {
+        obstacles.push({
+          x: fb.left - fr.left + fb.width * 0.5,
+          y: fb.top - fr.top + fb.height * 0.5,
+          w: fb.width + 12,
+          h: fb.height + 10,
+          hard: false,
+        });
+      }
+    }
 
     const laid = spreadMapPins(
       items,
@@ -5709,7 +5798,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
 
   function syncGlMapData() {
     if (!isGlMapActive() || !glMapState.lastPayload) return;
-    const { mapRoutes, mapSelRoute, freePins, lang } = glMapState.lastPayload;
+    const { mapRoutes, mapSelRoute, showOtherRoutes, freePins, lang } = glMapState.lastPayload;
     const map = glMapState.map;
 
     if (glMapState.homeLabelEl) {
@@ -5724,7 +5813,7 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     glMapState.lastSelRouteKey = nextSelKey;
 
     if (glMapState.styleReady) {
-      const gj = buildGlRouteGeoJson(mapRoutes, mapSelRoute, lang);
+      const gj = buildGlRouteGeoJson(mapRoutes, mapSelRoute, lang, { showOtherRoutes: Boolean(showOtherRoutes) });
       const uSrc = map.getSource("corridor-routes-unselected");
       const sSrc = map.getSource("corridor-route-selected");
       const oStSrc = map.getSource("corridor-other-stops");
@@ -5772,7 +5861,13 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         btn.addEventListener("click", (ev) => {
           ev.stopPropagation();
           state.selectedRouteKey = rec.routeKey;
+          state.mapIsolateBus = true;
+          state.mapShowAllLines = false;
           renderAll();
+          const rObj = getRouteByKey(rec.routeKey);
+          if (rObj) {
+            centerMapOnRoute(rObj, getRouteRadar(rObj, getEffectiveNowMs()), true);
+          }
         });
         glMapState.markers.set(p.id, rec);
       }
@@ -5937,7 +6032,20 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     map.on("error", () => {
       if (!glMapState.ready) fallbackToSvgMap();
     });
+    let layoutRaf = null;
+    const scheduleGlLayout = () => {
+      if (layoutRaf) return;
+      if (typeof global.requestAnimationFrame === "function") {
+        layoutRaf = global.requestAnimationFrame(() => {
+          layoutRaf = null;
+          layoutGlMarkerOffsets();
+        });
+      } else {
+        layoutGlMarkerOffsets();
+      }
+    };
     map.on("movestart", () => { glMapState.isInteracting = true; });
+    map.on("zoom", scheduleGlLayout);
     map.on("moveend", () => {
       glMapState.isInteracting = false;
       layoutGlMarkerOffsets();
@@ -6142,13 +6250,37 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     }
     if (!targetPt || typeof targetPt.lat !== "number" || typeof targetPt.lng !== "number") return;
 
-    if (isGlMapActive() && typeof glMapState.map.easeTo === "function") {
-      const curZoom = typeof glMapState.map.getZoom === "function" ? Number(glMapState.map.getZoom()) : glMapState.baseFitZoom;
-      glMapState.map.easeTo({
-        center: [targetPt.lng, targetPt.lat],
-        zoom: Math.max(curZoom, 15.0),
-        duration: smooth ? 550 : 0,
-      });
+    if (isGlMapActive()) {
+      if (typeof glMapState.map.fitBounds === "function") {
+        let minLng = Math.min(targetPt.lng, GL_CONDUIT_HOME[0]);
+        let maxLng = Math.max(targetPt.lng, GL_CONDUIT_HOME[0]);
+        let minLat = Math.min(targetPt.lat, GL_CONDUIT_HOME[1]);
+        let maxLat = Math.max(targetPt.lat, GL_CONDUIT_HOME[1]);
+        const targetStop = Array.isArray(route.stops)
+          ? route.stops.find((s) => s.seq === (route.targetStopSeq || route.defaultStopSeq))
+          : null;
+        if (targetStop && typeof targetStop.lng === "number" && typeof targetStop.lat === "number") {
+          minLng = Math.min(minLng, targetStop.lng);
+          maxLng = Math.max(maxLng, targetStop.lng);
+          minLat = Math.min(minLat, targetStop.lat);
+          maxLat = Math.max(maxLat, targetStop.lat);
+        }
+        try {
+          glMapState.map.fitBounds(
+            [[minLng, minLat], [maxLng, maxLat]],
+            { padding: { top: 58, bottom: 52, left: 72, right: 72 }, duration: smooth ? 550 : 0, maxZoom: 15.0 }
+          );
+          return;
+        } catch (_) {}
+      }
+      if (typeof glMapState.map.easeTo === "function") {
+        const curZoom = typeof glMapState.map.getZoom === "function" ? Number(glMapState.map.getZoom()) : glMapState.baseFitZoom;
+        glMapState.map.easeTo({
+          center: [targetPt.lng, targetPt.lat],
+          zoom: Math.max(curZoom, 15.0),
+          duration: smooth ? 550 : 0,
+        });
+      }
       return;
     }
 
@@ -6303,12 +6435,17 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       return idx >= 0 ? radars[idx] : getRouteRadar(r, refMs);
     });
     const mapSelRoute = selRoute && mapRoutes.some((r) => r.key === selRoute.key) ? selRoute : null;
+    const isIsolated = Boolean(state.mapIsolateBus && mapSelRoute);
+    const showOtherRoutes = Boolean(state.mapShowAllLines && !isIsolated);
+    const selMapIdx = mapSelRoute ? mapRoutes.indexOf(mapSelRoute) : -1;
+    const pinRoutes = isIsolated ? [mapSelRoute] : mapRoutes;
+    const pinRadars = isIsolated ? [selMapIdx >= 0 ? mapRadars[selMapIdx] : getRouteRadar(mapSelRoute, refMs)] : mapRadars;
 
     document.getElementById("map-panel-title").textContent = t.mapTitle;
 
     let totalMoving = 0;
     let totalWaiting = 0;
-    mapRadars.forEach((rad) => {
+    pinRadars.forEach((rad) => {
       totalMoving += rad.vehicles.length;
       if (rad.terminusNext) totalWaiting += 1;
     });
@@ -6328,8 +6465,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
     // Build all live vehicle & terminus-waiting pins across visible routes
     const rawPins = [];
     const seenPinIds = new Set();
-    mapRoutes.forEach((r, idx) => {
-      const rad = mapRadars[idx];
+    pinRoutes.forEach((r, idx) => {
+      const rad = pinRadars[idx];
       const isSel = Boolean(mapSelRoute && r.key === mapSelRoute.key);
       const textColor = r.badgeStyle === "citybus" ? "#111827" : "#ffffff";
 
@@ -6477,9 +6614,25 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       }
     });
 
+    const focusBar = document.getElementById("map-focus-bar");
+    if (focusBar) {
+      focusBar.classList.toggle("is-isolated", isIsolated);
+      if (isIsolated) {
+        focusBar.innerHTML = `<span class="map-focus-dot" style="background:${mapSelRoute.accentHex}"></span><span class="map-focus-label">${t.mapFocusedOnly(mapSelRoute.badgeText)}</span><button type="button" class="map-focus-btn" data-map-action="show-all">${t.mapShowAllBuses}</button>`;
+      } else if (showOtherRoutes) {
+        focusBar.innerHTML = `<span class="map-focus-label">${t.mapAllLinesShown}</span><button type="button" class="map-focus-btn" data-map-action="toggle-lines">${t.mapSingleLineBtn}</button>`;
+      } else {
+        const dotColor = mapSelRoute ? mapSelRoute.accentHex : "#059669";
+        const lbl = mapSelRoute ? t.mapRouteShown(mapSelRoute.badgeText) : t.mapAllBusesLabel;
+        focusBar.innerHTML = `<span class="map-focus-dot" style="background:${dotColor}"></span><span class="map-focus-label">${lbl}</span><button type="button" class="map-focus-btn" data-map-action="toggle-lines">${t.mapShowAllLinesBtn}</button>`;
+      }
+    }
+
     glMapState.lastPayload = {
       mapRoutes,
+      fitRoutes: pinRoutes,
       mapSelRoute,
+      showOtherRoutes,
       freePins: rawPins,
       isDark,
       lang: state.lang,
@@ -6531,6 +6684,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         state.lang,
         state.direction,
         state.mapRegion,
+        isIsolated ? 1 : 0,
+        showOtherRoutes ? 1 : 0,
         mapSelRoute ? mapSelRoute.key : "none",
         mapRoutes.map((r) => r.key).join(","),
       ].join("|");
@@ -6567,18 +6722,20 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
             return `${p.x},${p.y}`;
           });
 
-        const unselectedPathsHtml = mapRoutes
-          .filter((r) => !mapSelRoute || r.key !== mapSelRoute.key)
-          .map((r) => `<polyline
-              points="${routePolylinePoints(r).join(" ")}"
-              fill="none"
-              stroke="${r.accentHex}"
-              stroke-width="1.6"
-              stroke-opacity="${isDark ? 0.24 : 0.20}"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            />`)
-          .join("");
+        const unselectedPathsHtml = showOtherRoutes
+          ? mapRoutes
+              .filter((r) => !mapSelRoute || r.key !== mapSelRoute.key)
+              .map((r) => `<polyline
+                  points="${routePolylinePoints(r).join(" ")}"
+                  fill="none"
+                  stroke="${r.accentHex}"
+                  stroke-width="1.4"
+                  stroke-opacity="${isDark ? 0.22 : 0.18}"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />`)
+              .join("")
+          : "";
 
         let selectedPathHtml = "";
         if (mapSelRoute) {
@@ -7236,6 +7393,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       if (state.direction === "to_conduit") return;
       state.direction = "to_conduit";
       state.selectedRouteKey = "3_in";
+      state.mapIsolateBus = false;
+      state.mapShowAllLines = false;
       saveStorage("cr37_dir_v2", state.direction);
       renderAll();
       fetchAllRadarData();
@@ -7245,6 +7404,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       if (state.direction === "from_conduit") return;
       state.direction = "from_conduit";
       state.selectedRouteKey = "3_out";
+      state.mapIsolateBus = false;
+      state.mapShowAllLines = false;
       saveStorage("cr37_dir_v2", state.direction);
       renderAll();
       fetchAllRadarData();
@@ -7437,9 +7598,35 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       const btn = e.target.closest("[data-cat]");
       if (!btn) return;
       state.activeCategory = btn.getAttribute("data-cat");
+      state.mapIsolateBus = false;
+      state.mapShowAllLines = false;
+      const activeList = getActiveRoutes();
+      if (!activeList.some((r) => r.key === state.selectedRouteKey) && activeList.length > 0) {
+        state.selectedRouteKey = activeList[0].key;
+      }
       renderAll();
+      if (isGlMapActive()) fitMapToCorridor(true);
       fetchAllRadarData();
     });
+
+    const mapFocusBar = document.getElementById("map-focus-bar");
+    if (mapFocusBar) {
+      mapFocusBar.addEventListener("click", (e) => {
+        const actBtn = e.target.closest("[data-map-action]");
+        if (!actBtn) return;
+        const action = actBtn.getAttribute("data-map-action");
+        if (action === "show-all") {
+          state.mapIsolateBus = false;
+          state.mapShowAllLines = false;
+          renderAll();
+          if (isGlMapActive()) fitMapToCorridor(true);
+        } else if (action === "toggle-lines") {
+          state.mapIsolateBus = false;
+          state.mapShowAllLines = !state.mapShowAllLines;
+          renderAll();
+        }
+      });
+    }
 
     document.getElementById("corridor-svg").addEventListener("click", (e) => {
       if (suppressNextMapClick) {
@@ -7448,8 +7635,15 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       }
       const pin = e.target.closest("[data-radar-route]");
       if (!pin) return;
-      state.selectedRouteKey = pin.getAttribute("data-radar-route");
+      const rk = pin.getAttribute("data-radar-route");
+      state.selectedRouteKey = rk;
+      state.mapIsolateBus = true;
+      state.mapShowAllLines = false;
       renderAll();
+      const rObj = getRouteByKey(rk);
+      if (rObj) {
+        centerMapOnRoute(rObj, getRouteRadar(rObj, getEffectiveNowMs()), true);
+      }
     });
 
     document.getElementById("next-up-value").addEventListener("click", (e) => {
@@ -7468,6 +7662,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
         needsFetch = true;
       }
       state.selectedRouteKey = rk;
+      state.mapIsolateBus = true;
+      state.mapShowAllLines = false;
       renderAll();
       if (clickedRoute) {
         centerMapOnRoute(clickedRoute, getRouteRadar(clickedRoute, getEffectiveNowMs()), true);
@@ -7499,6 +7695,8 @@ window.CONDUIT_MAP_ASSETS = {"light":"data:image/webp;base64,UklGRrxVAABXRUJQVlA
       if (card) {
         const rk = card.getAttribute("data-route-key");
         state.selectedRouteKey = rk;
+        state.mapIsolateBus = true;
+        state.mapShowAllLines = false;
         renderAll();
         const rObj = getRouteByKey(rk);
         if (rObj) {
